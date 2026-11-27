@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Test history</h1>
+<table>
+  <tr><th>#</th><th>Title</th><th>Course</th><th>TOS</th><th class="num">Sets</th><th class="num">Items/set</th><th class="num">Unique items</th><th>Seed</th><th>Created</th></tr>
+  {% for t in tests %}
+  <tr>
+    <td>{{ t.id }}</td><td><a href="{{ url_for('main.test_view', test_id=t.id) }}">{{ t.title }}</a></td>
+    <td>{{ t.course }}</td><td>{{ t.tos_name }}</td><td class="num">{{ t.num_sets }}</td>
+    <td class="num">{{ t.items_per_set }}</td><td class="num">{{ t.unique_items }}</td><td class="muted">{{ t.seed }}</td><td class="muted">{{ t.created_at }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="muted">No tests generated yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

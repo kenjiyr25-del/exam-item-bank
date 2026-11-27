@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Question #{{ q.id }}</h1>
+<div class="actions">
+  <a class="btn" href="{{ url_for('main.question_edit', qid=q.id) }}">Edit</a>
+  <form class="inline" method="post" action="{{ url_for('main.question_archive', qid=q.id) }}">
+    <input type="hidden" name="archive" value="{{ '0' if q.archived else '1' }}">
+    <button class="secondary" type="submit">{{ 'Restore' if q.archived else 'Archive' }}</button>
+  </form>
+  <form class="inline" method="post" action="{{ url_for('main.question_delete', qid=q.id) }}" onsubmit="return confirm('Delete this question?')">
+    <button class="danger" type="submit">Delete</button>
+  </form>
+  <a class="btn secondary" href="{{ url_for('main.questions', topic=q.topic) }}">Back to {{ q.topic }}</a>
+</div>
+<div class="card">
+  <p><b>{{ q.topic }}</b> · <span class="badge {{ q.difficulty }}">{{ q.difficulty }}</span> · {{ q.qtype|upper }}
+     {% if q.archived %}<span class="badge gray">archived</span>{% endif %}
+     {% if q.author %}<span class="muted"> · by {{ q.author }}</span>{% endif %}</p>
+  <p style="font-size:17px">{{ q.text }}</p>
+  {% if q.qtype == 'mcq' %}
+  <ol class="choices">{% for c in q.choices %}<li class="{{ 'correct' if c == q.answer }}">{{ c }}</li>{% endfor %}</ol>
+  {% else %}
+  <p>Answer: <span class="correct">{{ q.answer }}</span></p>
+  {% endif %}
+</div>
+<h2>Usage history ({{ history|length }} test{{ '' if history|length == 1 else 's' }})</h2>
+{% if history %}
+<table>
+  <tr><th>Test</th><th>Course</th><th>Sets</th><th>Date</th></tr>
+  {% for h in history %}
+  <tr><td><a href="{{ url_for('main.test_view', test_id=h.id) }}">{{ h.title }}</a></td><td>{{ h.course }}</td><td>{{ h.sets }}</td><td class="muted">{{ h.created_at }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Not used in any test yet.</p>{% endif %}
+{% endblock %}

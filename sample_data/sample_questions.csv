@@ -1,0 +1,41 @@
+topic,difficulty,type,question,choices,answer,author
+Data Types,easy,mcq,What is the data type of the value 3.14 in Python?,int|float|str|bool,float,Sample
+Data Types,easy,mcq,Which function returns the type of an object?,type()|id()|class()|kind(),type(),Sample
+Data Types,easy,tf,A tuple is mutable.,,False,Sample
+Data Types,easy,mcq,What does len("hello") return?,4|5|6|Error,5,Sample
+Data Types,easy,tf,Strings in Python are immutable.,,True,Sample
+Data Types,easy,mcq,Which of these is a valid boolean value in Python?,true|TRUE|True|yes,True,Sample
+Data Types,medium,mcq,What is the result of int("7") + 3?,73|10|"73"|TypeError,10,Sample
+Data Types,medium,mcq,What does 7 // 2 evaluate to?,3.5|3|4|1,3,Sample
+Data Types,hard,mcq,What is the result of 0.1 + 0.2 == 0.3?,True|False|None|Error,False,Sample
+Control Flow,easy,mcq,Which keyword starts a conditional statement?,if|for|def|try,if,Sample
+Control Flow,easy,short,Which statement immediately exits a loop?,,break,Sample
+Control Flow,easy,tf,The else block of an if statement runs when the condition is False.,,True,Sample
+Control Flow,medium,mcq,"How many times does for i in range(2, 10, 3) loop?",2|3|4|8,3,Sample
+Control Flow,medium,mcq,Which statement skips to the next loop iteration?,pass|break|continue|skip,continue,Sample
+Control Flow,medium,tf,A while loop always runs at least once.,,False,Sample
+Control Flow,hard,mcq,What does a for loop's else block do?,Runs if the loop never breaks|Runs on every iteration|Runs if an error occurs|Runs before the loop,Runs if the loop never breaks,Sample
+Lists and Dictionaries,easy,mcq,Which method adds an item to the end of a list?,add()|append()|insert()|push(),append(),Sample
+Lists and Dictionaries,easy,tf,Dictionary keys must be unique.,,True,Sample
+Lists and Dictionaries,medium,mcq,"What does [1, 2, 3][-1] return?",1|2|3|IndexError,3,Sample
+Lists and Dictionaries,medium,mcq,Which method returns a dictionary value without raising KeyError when the key is missing?,get()|find()|fetch()|value(),get(),Sample
+Lists and Dictionaries,medium,mcq,"What is the result of len(set([1, 1, 2, 3, 3]))?",5|3|2|4,3,Sample
+Lists and Dictionaries,medium,mcq,Which expression creates a list of squares of 0 to 4?,[x*x for x in range(5)]|(x*x for x in 5)|{x*x in range(5)}|list(x*x),[x*x for x in range(5)],Sample
+Lists and Dictionaries,medium,tf,A list can be used as a dictionary key.,,False,Sample
+Lists and Dictionaries,medium,short,Which dictionary method returns all the keys?,,keys(),Sample
+Lists and Dictionaries,hard,mcq,"What does a = [1, 2]; b = a; b.append(3); print(a) show?","[1, 2]|[1, 2, 3]|[3]|Error","[1, 2, 3]",Sample
+Functions,easy,mcq,Which keyword defines a function?,def|func|function|lambda,def,Sample
+Functions,easy,tf,A function without a return statement returns None.,,True,Sample
+Functions,medium,mcq,What is *args used for?,Any number of positional arguments|Keyword-only arguments|Default values|Multiplying arguments,Any number of positional arguments,Sample
+Functions,medium,mcq,What does a lambda expression create?,A class|An anonymous function|A loop|A module,An anonymous function,Sample
+Functions,medium,short,What keyword sends a value back from a function?,,return,Sample
+Functions,hard,mcq,Why is def f(items=[]) risky?,The default list is shared between calls|Lists cannot be defaults|It raises SyntaxError|It copies the list each call,The default list is shared between calls,Sample
+Classes and Objects,easy,mcq,Which keyword defines a class?,class|object|struct|def,class,Sample
+Classes and Objects,medium,mcq,What is the name of the constructor method?,__init__|__new__|constructor|__start__,__init__,Sample
+Classes and Objects,hard,mcq,What does super() give you inside a method?,Access to the parent class|A new object|The class name|A static method,Access to the parent class,Sample
+Classes and Objects,hard,tf,A method decorated with @staticmethod receives self automatically.,,False,Sample
+Classes and Objects,hard,mcq,Which method controls what print(obj) shows?,__str__|__print__|__show__|__init__,__str__,Sample
+File I/O,easy,mcq,Which mode opens a file for reading?,r|w|a|x,r,Sample
+File I/O,medium,mcq,Why use with open(...) as f?,It closes the file automatically|It opens faster|It locks the file|It reads binary only,It closes the file automatically,Sample
+File I/O,medium,tf,Opening a file in "w" mode erases its existing content.,,True,Sample
+File I/O,hard,mcq,Which module reads and writes comma-separated files?,csv|json|os|io,csv,Sample

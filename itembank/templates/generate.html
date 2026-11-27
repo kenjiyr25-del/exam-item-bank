@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Generate randomized test</h1>
+{% if not all_tos %}
+<div class="card">Create a <a href="{{ url_for('main.tos_form') }}">table of specifications</a> first.</div>
+{% else %}
+<form method="post" class="card">
+  <div class="row">
+    <div><label for="tos_id">Table of specifications</label>
+      <select id="tos_id" name="tos_id">{% for t in all_tos %}<option value="{{ t.id }}" {{ 'selected' if t.id == selected }}>{{ t.name }} ({{ t.total_items }} items)</option>{% endfor %}</select></div>
+    <div><label for="num_sets">Number of sets</label><input type="number" id="num_sets" name="num_sets" min="1" max="10" value="2"></div>
+  </div>
+  <div class="row">
+    <div><label for="title">Exam title</label><input type="text" id="title" name="title" value="Midterm Examination"></div>
+    <div><label for="course">Course / section</label><input type="text" id="course" name="course" placeholder="ELEC4 - BSIT 2A"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="unique_sets" value="1" checked> Give each set different questions when the bank allows</label>
+  <label class="check"><input type="checkbox" name="shuffle_choices" value="1" checked> Shuffle the order of multiple-choice options</label>
+  <div class="row">
+    <div><label for="avoid_recent">Avoid questions used in the last N tests</label><input type="number" id="avoid_recent" name="avoid_recent" min="0" value="1"></div>
+    <div><label for="seed">Random seed (optional, to reproduce a test)</label><input type="number" id="seed" name="seed" placeholder="leave blank for random"></div>
+  </div>
+  <p><button type="submit">Generate</button></p>
+</form>
+{% endif %}
+{% endblock %}

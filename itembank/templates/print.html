@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ test.title }} - printable</title>
+<style>
+body{font:12pt/1.45 "Times New Roman",Georgia,serif;color:#000;margin:0;padding:24px}
+.bar{font:14px system-ui,sans-serif;background:#f1f3f6;padding:10px 14px;border-radius:8px;margin-bottom:20px}
+.bar button{font:inherit;padding:6px 14px;cursor:pointer}
+.page{max-width:780px;margin:0 auto 40px}
+.page+.page{page-break-before:always;break-before:page}
+h1{font-size:16pt;text-align:center;margin:0}
+.sub{text-align:center;margin:2px 0 12px}
+.info{display:flex;justify-content:space-between;border-top:2px solid #000;border-bottom:1px solid #000;padding:8px 0;margin-bottom:12px}
+.setlabel{font-weight:bold;border:2px solid #000;padding:0 10px}
+ol.items>li{margin-bottom:12px;page-break-inside:avoid;break-inside:avoid}
+ol.ch{list-style:upper-alpha;margin:4px 0 0 0;padding-left:28px}
+.blank{display:inline-block;border-bottom:1px solid #000;width:260px}
+table.key{border-collapse:collapse;margin-top:8px}
+table.key td{border:1px solid #000;padding:3px 12px}
+.keys{display:flex;flex-wrap:wrap;gap:24px}
+@media print{.bar{display:none}body{padding:0}}
+</style></head>
+<body>
+<div class="bar">Use your browser's print (Ctrl+P / Cmd+P). Choose "Save as PDF" to get a PDF. <button onclick="window.print()">Print</button></div>
+{% if mode in ('exam', 'both') %}
+{% for s in sets %}
+<div class="page">
+  <h1>{{ test.title }}</h1>
+  {% if test.course %}<div class="sub">{{ test.course }}</div>{% endif %}
+  <div class="info"><span>Name: <span class="blank"></span></span><span>Date: ____________</span><span class="setlabel">SET {{ s.label }}</span></div>
+  <p><i>Directions: Read each item carefully. Write the letter or word of the correct answer.</i></p>
+  <ol class="items">
+  {% for it in s.items %}
+    <li>{{ it.question.text }}
+      {% if it.question.qtype == 'mcq' %}
+        <ol class="ch">{% for letter, c in it.lettered_choices() %}<li>{{ c }}</li>{% endfor %}</ol>
+      {% elif it.question.qtype == 'tf' %}<div>( ) True &nbsp;&nbsp; ( ) False</div>
+      {% else %}<div>Answer: <span class="blank"></span></div>{% endif %}
+    </li>
+  {% endfor %}
+  </ol>
+</div>
+{% endfor %}
+{% endif %}
+{% if mode in ('key', 'both') %}
+<div class="page">
+  <h1>ANSWER KEY</h1>
+  <div class="sub">{{ test.title }}{% if test.course %} · {{ test.course }}{% endif %} · Seed {{ test.seed }}</div>
+  <div class="keys">
+  {% for s in sets %}
+    <div><b>Set {{ s.label }}</b>
+      <table class="key">{% for n, a in s.answer_key() %}<tr><td>{{ n }}</td><td><b>{{ a }}</b></td></tr>{% endfor %}</table>
+    </div>
+  {% endfor %}
+  </div>
+</div>
+{% endif %}
+</body></html>

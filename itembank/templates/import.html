@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import questions from CSV</h1>
+<form method="post" enctype="multipart/form-data" class="card">
+  <label for="file">CSV file</label>
+  <input type="file" id="file" name="file" accept=".csv,text/csv" required>
+  <p><button type="submit">Import</button></p>
+</form>
+<div class="card">
+  <h2 style="margin-top:0">Expected format</h2>
+  <p>First row must be the header. Separate multiple-choice options with a <code>|</code>. Questions already in the bank (same topic and text) are skipped.</p>
+<pre>topic,difficulty,type,question,choices,answer,author
+Functions,easy,mcq,Which keyword defines a function?,def|func|function|lambda,def,Prof. Cruz
+Data Types,easy,tf,A tuple is mutable.,,False,Prof. Cruz
+Loops,medium,short,What statement exits a loop early?,,break,</pre>
+</div>
+{% endblock %}

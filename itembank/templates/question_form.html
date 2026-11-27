@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ 'Edit question #' ~ q.id if editing else 'Add question' }}</h1>
+<form method="post" class="card">
+  <div class="row">
+    <div><label for="topic">Topic</label>
+      <input type="text" id="topic" name="topic" list="topic-list" value="{{ q.topic }}" required>
+      <datalist id="topic-list">{% for t in topics %}<option value="{{ t }}">{% endfor %}</datalist></div>
+    <div><label for="difficulty">Difficulty</label>
+      <select id="difficulty" name="difficulty">{% for d in DIFFICULTIES %}<option value="{{ d }}" {{ 'selected' if d == q.difficulty }}>{{ d|capitalize }}</option>{% endfor %}</select></div>
+    <div><label for="qtype">Type</label>
+      <select id="qtype" name="qtype">
+        <option value="mcq" {{ 'selected' if q.qtype == 'mcq' }}>Multiple choice</option>
+        <option value="tf" {{ 'selected' if q.qtype == 'tf' }}>True / False</option>
+        <option value="short" {{ 'selected' if q.qtype == 'short' }}>Short answer</option>
+      </select></div>
+    <div><label for="author">Author (instructor)</label><input type="text" id="author" name="author" value="{{ q.author }}"></div>
+  </div>
+  <label for="text">Question</label>
+  <textarea id="text" name="text" required>{{ q.text }}</textarea>
+  <div id="choices-box">
+    <label for="choices">Choices (one per line, multiple choice only)</label>
+    <textarea id="choices" name="choices">{{ q.choices|join('\n') if q.qtype == 'mcq' }}</textarea>
+  </div>
+  <label for="answer">Correct answer</label>
+  <input type="text" id="answer" name="answer" value="{{ q.answer }}" required>
+  <p class="muted">For multiple choice, type the correct choice exactly as written above. For True/False, type True or False.</p>
+  <div class="actions">
+    <button type="submit">Save</button>
+    {% if not editing %}<button type="submit" class="secondary" name="again" value="1">Save and add another</button>{% endif %}
+    <a class="btn secondary" href="{{ url_for('main.question_detail', qid=q.id) if editing else url_for('main.questions') }}">Cancel</a>
+  </div>
+</form>
+<script>
+  const t=document.getElementById('qtype'),b=document.getElementById('choices-box');
+  const s=()=>{b.style.display=t.value==='mcq'?'':'none'};t.addEventListener('change',s);s();
+</script>
+{% endblock %}

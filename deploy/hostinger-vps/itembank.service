@@ -1,0 +1,15 @@
+# systemd unit for a Hostinger VPS. Copy to /etc/systemd/system/itembank.service
+[Unit]
+Description=Exam Item Bank (gunicorn)
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/exam-item-bank
+EnvironmentFile=/var/www/exam-item-bank/.env
+ExecStart=/var/www/exam-item-bank/venv/bin/gunicorn wsgi:app --workers 3 --bind 127.0.0.1:8000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
