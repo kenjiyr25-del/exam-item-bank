@@ -1,14 +1,16 @@
 {% extends "base.html" %}
+{% block title %}Import CSV · Exam Item Bank{% endblock %}
 {% block content %}
-<h1>Import questions from CSV</h1>
+<div class="crumbs"><a href="{{ url_for('main.questions') }}">Question Bank</a><span>/</span>Import CSV</div>
+<div class="page-head"><h1>Import questions from CSV</h1></div>
 <form method="post" enctype="multipart/form-data" class="card">
-  <label for="file">CSV file</label>
+  <label for="file" style="margin-top:0">CSV file</label>
   <input type="file" id="file" name="file" accept=".csv,text/csv" required>
-  <p><button type="submit">Import</button></p>
+  <div class="actions" style="margin-top:16px"><button type="submit">Import</button><a class="btn secondary" href="{{ url_for('main.questions') }}">Cancel</a></div>
 </form>
 <div class="card">
-  <h2 style="margin-top:0">Expected format</h2>
-  <p>First row must be the header. Separate multiple-choice options with a <code>|</code>. Questions already in the bank (same topic and text) are skipped.</p>
+  <h2>Expected format</h2>
+  <p>The first row must be the header. Separate multiple-choice options with a <code>|</code>. Questions already in the bank (same topic and text) are skipped.</p>
 <pre>topic,difficulty,type,question,choices,answer,author
 Functions,easy,mcq,Which keyword defines a function?,def|func|function|lambda,def,Prof. Cruz
 Data Types,easy,tf,A tuple is mutable.,,False,Prof. Cruz

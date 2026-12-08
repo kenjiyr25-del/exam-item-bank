@@ -1,9 +1,16 @@
 {% extends "base.html" %}
+{% block title %}Generate Test · Exam Item Bank{% endblock %}
 {% block content %}
-<h1>Generate randomized test</h1>
+<div class="page-head">
+  <div>
+    <h1>Generate randomized test</h1>
+    <p class="sub">Pick a table of specifications and the app builds the sets with answer keys.</p>
+  </div>
+</div>
 {% if not all_tos %}
-<div class="card">Create a <a href="{{ url_for('main.tos_form') }}">table of specifications</a> first.</div>
+<div class="empty">Create a <a href="{{ url_for('main.tos_form') }}">table of specifications</a> first.</div>
 {% else %}
+<div class="split">
 <form method="post" class="card">
   <div class="row">
     <div><label for="tos_id">Table of specifications</label>
@@ -18,9 +25,40 @@
   <label class="check"><input type="checkbox" name="shuffle_choices" value="1" checked> Shuffle the order of multiple-choice options</label>
   <div class="row">
     <div><label for="avoid_recent">Avoid questions used in the last N tests</label><input type="number" id="avoid_recent" name="avoid_recent" min="0" value="1"></div>
-    <div><label for="seed">Random seed (optional, to reproduce a test)</label><input type="number" id="seed" name="seed" placeholder="leave blank for random"></div>
+    <div><label for="seed">Random seed (optional)</label><input type="number" id="seed" name="seed" placeholder="leave blank for random">
+      <p class="hint">Use the same seed to rebuild the same test.</p></div>
   </div>
-  <p><button type="submit">Generate</button></p>
+  <div class="actions" style="margin-top:18px"><button type="submit">Generate</button></div>
 </form>
+
+<div>
+  {% for t in all_tos %}
+  {% set ns = namespace(short=0) %}
+  <div class="card tos-preview" data-tos="{{ t.id }}">
+    <div class="card-head"><b>{{ t.name }}</b>
+      {% for r in t.rules %}{% set row = matrix.get(r.topic, {}) %}{% set have = (row.values()|sum) if r.difficulty == 'any' else row.get(r.difficulty, 0) %}{% if have < r.count %}{% set ns.short = ns.short + 1 %}{% endif %}{% endfor %}
+      {% if ns.short %}<span class="status bad">{{ ns.short }} rule{{ '' if ns.short == 1 else 's' }} short</span>{% else %}<span class="status ok">Bank has enough</span>{% endif %}
+    </div>
+    <div class="table-wrap"><table>
+      <tr><th>Topic</th><th>Level</th><th class="num">Need</th><th class="num">Bank</th></tr>
+      {% for r in t.rules %}
+      {% set row = matrix.get(r.topic, {}) %}
+      {% set have = (row.values()|sum) if r.difficulty == 'any' else row.get(r.difficulty, 0) %}
+      <tr><td>{{ r.topic }}</td><td><span class="badge {{ r.difficulty }}">{{ r.difficulty }}</span></td><td class="num">{{ r.count }}</td><td class="num {{ 'shortage' if have < r.count }}">{{ have }}</td></tr>
+      {% endfor %}
+    </table></div>
+    <p class="hint">{{ t.total_items }} items per set.
+      <a href="{{ url_for('main.tos_form', tos_id=t.id) }}">Edit this TOS</a></p>
+  </div>
+  {% endfor %}
+</div>
+</div>
+<script>
+(function(){
+  var sel=document.getElementById('tos_id'),boxes=document.querySelectorAll('.tos-preview');
+  function show(){boxes.forEach(function(b){b.style.display=(b.dataset.tos===sel.value)?'':'none';});}
+  sel.addEventListener('change',show);show();
+})();
+</script>
 {% endif %}
 {% endblock %}

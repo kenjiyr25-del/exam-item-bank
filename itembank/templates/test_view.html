@@ -1,37 +1,46 @@
 {% extends "base.html" %}
+{% block title %}{{ test.title }} · Exam Item Bank{% endblock %}
 {% block content %}
-<h1>{{ test.title }}</h1>
-<p class="muted">{{ test.course }}{% if test.course %} · {% endif %}TOS: {{ test.tos_name }} · Seed {{ test.seed }} · {{ test.created_at }}</p>
-<div class="actions">
-  <a class="btn" href="{{ url_for('main.test_print', test_id=test.id, mode='exam') }}" target="_blank">Print all sets</a>
-  <a class="btn secondary" href="{{ url_for('main.test_print', test_id=test.id, mode='key') }}" target="_blank">Print answer keys</a>
-  <a class="btn secondary" href="{{ url_for('main.test_download', test_id=test.id) }}">Download .txt</a>
-  <form class="inline" method="post" action="{{ url_for('main.test_delete', test_id=test.id) }}" onsubmit="return confirm('Delete this test from history? Usage counts will drop.')"><button class="danger">Delete</button></form>
+<div class="crumbs"><a href="{{ url_for('main.tests') }}">History</a><span>/</span>{{ test.title }}</div>
+<div class="page-head">
+  <h1>{{ test.title }}</h1>
+  <div class="head-actions">
+    <a class="btn" href="{{ url_for('main.test_print', test_id=test.id, mode='exam') }}" target="_blank">Print all sets</a>
+    <a class="btn secondary" href="{{ url_for('main.test_print', test_id=test.id, mode='key') }}" target="_blank">Print answer keys</a>
+    <a class="btn secondary" href="{{ url_for('main.test_download', test_id=test.id) }}">Download .txt</a>
+    <form class="inline" method="post" action="{{ url_for('main.test_delete', test_id=test.id) }}" onsubmit="return confirm('Delete this test from history? Usage counts will drop.')"><button class="danger">Delete</button></form>
+  </div>
+</div>
+<div class="chips">
+  {% if test.course %}<span class="chip">{{ test.course }}</span>{% endif %}
+  <span class="chip">TOS: {{ test.tos_name }}</span>
+  <span class="chip">Seed {{ test.seed }}</span>
+  <span class="chip">{{ test.created_at }}</span>
 </div>
 {% if overlap %}
-<div class="card"><b>Overlap between sets:</b>
+<div class="callout"><b>Overlap between sets:</b>
   {% for pair, n in overlap.items() %}Set {{ pair[0] }} &amp; {{ pair[1] }}: {{ n }} shared{{ ', ' if not loop.last }}{% endfor %}
 </div>
 {% endif %}
-<div class="grid">
+<div class="grid wide">
 {% for s in test.sets %}
   <div class="card">
-    <div class="actions" style="justify-content:space-between">
-      <b style="font-size:17px">Set {{ s.label }}</b>
-      <span>
+    <div class="set-head">
+      <b>Set {{ s.label }}</b>
+      <span class="actions" style="margin:0">
         <a class="btn small" target="_blank" href="{{ url_for('main.test_print', test_id=test.id, set=s.label, mode='exam') }}">Print</a>
         <a class="btn small secondary" target="_blank" href="{{ url_for('main.test_print', test_id=test.id, set=s.label, mode='key') }}">Key</a>
         <a class="btn small secondary" href="{{ url_for('main.test_download', test_id=test.id, set=s.label) }}">.txt</a>
       </span>
     </div>
-    <table>
+    <div class="table-wrap"><table>
       <tr><th>#</th><th>Question</th><th>Key</th></tr>
       {% for it in s.items %}
-      <tr><td>{{ it.number }}</td><td><a href="{{ url_for('main.question_detail', qid=it.question.id) }}">{{ it.question.text|truncate(55) }}</a>
+      <tr><td class="muted">{{ it.number }}</td><td><a href="{{ url_for('main.question_detail', qid=it.question.id) }}">{{ it.question.text|truncate(55) }}</a>
           <br><span class="badge {{ it.question.difficulty }}">{{ it.question.difficulty }}</span> <span class="muted">{{ it.question.topic }}</span></td>
           <td class="correct">{{ it.answer_label }}</td></tr>
       {% endfor %}
-    </table>
+    </table></div>
   </div>
 {% endfor %}
 </div>

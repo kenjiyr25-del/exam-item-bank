@@ -287,7 +287,7 @@ def generate():
             flash(warning, "warn")
         flash(f"Generated {len(test.sets)} set(s). Seed {test.seed} can reproduce this test.", "ok")
         return redirect(url_for("main.test_view", test_id=test.id))
-    return render_template("generate.html", all_tos=all_tos,
+    return render_template("generate.html", all_tos=all_tos, matrix=db.bank_matrix(conn),
                            selected=request.args.get("tos_id", type=int))
 
 

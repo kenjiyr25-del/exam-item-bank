@@ -1,11 +1,13 @@
 {% extends "base.html" %}
+{% block title %}Sign in · Exam Item Bank{% endblock %}
 {% block content %}
-<div class="card" style="max-width:380px;margin:40px auto">
-  <h1>Sign in</h1>
+<div class="card">
+  <div class="brand" style="margin-bottom:14px"><span class="brand-mark">EB</span>Exam Item Bank</div>
+  <h1 style="font-size:20px">Sign in</h1>
   <form method="post">
-    <label for="password">Password</label>
+    <label for="password" style="margin-top:0">Password</label>
     <input type="password" id="password" name="password" autofocus required>
-    <p><button type="submit">Sign in</button></p>
+    <div class="actions" style="margin-top:16px"><button type="submit">Sign in</button></div>
   </form>
 </div>
 {% endblock %}

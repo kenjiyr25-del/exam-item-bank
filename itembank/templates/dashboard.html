@@ -1,53 +1,82 @@
 {% extends "base.html" %}
+{% block title %}Dashboard · Exam Item Bank{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
-<div class="grid">
-  <div class="card"><div class="muted">Active questions</div><div class="stat">{{ total }}</div></div>
+{% set has_tests = tests|length > 0 %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="sub">What is in the question bank, and which tests were made recently.</p>
+  </div>
+  <div class="head-actions">
+    <a class="btn secondary" href="{{ url_for('main.question_new') }}">Add question</a>
+    <a class="btn" href="{{ url_for('main.generate') }}">Generate test</a>
+  </div>
+</div>
+
+{% if not (total > 0 and tos_count > 0 and has_tests) %}
+<div class="card">
+  <h2>Getting started</h2>
+  <ol class="steps">
+    <li class="{{ 'done' if total > 0 }}"><span class="step-num">1</span>
+      <span class="step-text"><b>Fill the question bank</b><a href="{{ url_for('main.question_new') }}">Add a question</a> or <a href="{{ url_for('main.question_import') }}">import a CSV</a>.</span></li>
+    <li class="{{ 'done' if tos_count > 0 }}"><span class="step-num">2</span>
+      <span class="step-text"><b>Create a table of specifications</b><a href="{{ url_for('main.tos_form') }}">Set how many items per topic and difficulty</a>.</span></li>
+    <li class="{{ 'done' if has_tests }}"><span class="step-num">3</span>
+      <span class="step-text"><b>Generate a test</b><a href="{{ url_for('main.generate') }}">Pick the TOS and the number of sets</a>.</span></li>
+  </ol>
+</div>
+{% endif %}
+
+<div class="stats">
+  <div class="stat-card"><div class="label">Active questions</div><div class="stat">{{ total }}</div></div>
   {% for d in DIFFICULTIES %}
-  <div class="card"><div class="muted">{{ d|capitalize }}</div><div class="stat">{{ totals[d] }}</div></div>
+  <div class="stat-card"><div class="label"><span class="dot {{ d }}"></span>{{ d|capitalize }}</div><div class="stat">{{ totals[d] }}</div></div>
   {% endfor %}
-  <div class="card"><div class="muted">Never used yet</div><div class="stat">{{ never_used }}</div></div>
-  <div class="card"><div class="muted">Tables of specs</div><div class="stat">{{ tos_count }}</div></div>
+  <div class="stat-card"><div class="label">Never used</div><div class="stat">{{ never_used }}</div></div>
+  <div class="stat-card"><div class="label">Tables of specs</div><div class="stat">{{ tos_count }}</div></div>
 </div>
 
 <h2>Bank coverage by topic and difficulty</h2>
 {% if matrix %}
+<div class="table-wrap">
 <table class="matrix">
   <tr><th>Topic</th>{% for d in DIFFICULTIES %}<th class="num">{{ d|capitalize }}</th>{% endfor %}<th class="num">Total</th></tr>
   {% for topic, row in matrix|dictsort %}
   <tr>
     <td><a href="{{ url_for('main.questions', topic=topic) }}">{{ topic }}</a></td>
-    {% for d in DIFFICULTIES %}<td class="num {{ 'zero' if not row[d] }}">{{ row[d] }}</td>{% endfor %}
+    {% for d in DIFFICULTIES %}{% set n = row[d] %}<td class="cell {{ 'c0' if n == 0 else ('c1' if n < 3 else 'c2') }}">{{ n }}</td>{% endfor %}
     <td class="num"><b>{{ row.values()|sum }}</b></td>
   </tr>
   {% endfor %}
 </table>
+</div>
+<div class="legend"><span><i class="l0"></i>none</span><span><i class="l1"></i>1-2 (low)</span><span><i class="l2"></i>3 or more</span></div>
 {% else %}
-<div class="card">The bank is empty. <a href="{{ url_for('main.question_new') }}">Add a question</a> or <a href="{{ url_for('main.question_import') }}">import a CSV</a>.</div>
+<div class="empty">The bank is empty. <a href="{{ url_for('main.question_new') }}">Add a question</a> or <a href="{{ url_for('main.question_import') }}">import a CSV</a>.</div>
 {% endif %}
 
-<div class="row">
+<div class="grid wide">
   <div>
     <h2>Most used questions</h2>
     {% if most_used %}
-    <table>
+    <div class="table-wrap"><table>
       <tr><th>Question</th><th class="num">Tests</th></tr>
       {% for q in most_used %}
       <tr><td><a href="{{ url_for('main.question_detail', qid=q.id) }}">{{ q.text|truncate(70) }}</a></td><td class="num">{{ q.times_used }}</td></tr>
       {% endfor %}
-    </table>
-    {% else %}<p class="muted">No tests generated yet.</p>{% endif %}
+    </table></div>
+    {% else %}<div class="empty">No tests generated yet.</div>{% endif %}
   </div>
   <div>
     <h2>Recent tests</h2>
     {% if tests %}
-    <table>
-      <tr><th>Title</th><th>Sets</th><th>Created</th></tr>
+    <div class="table-wrap"><table>
+      <tr><th>Title</th><th class="num">Sets</th><th>Created</th></tr>
       {% for t in tests %}
-      <tr><td><a href="{{ url_for('main.test_view', test_id=t.id) }}">{{ t.title }}</a></td><td>{{ t.num_sets }}</td><td class="muted">{{ t.created_at }}</td></tr>
+      <tr><td><a href="{{ url_for('main.test_view', test_id=t.id) }}">{{ t.title }}</a></td><td class="num">{{ t.num_sets }}</td><td class="muted">{{ t.created_at }}</td></tr>
       {% endfor %}
-    </table>
-    {% else %}<p class="muted">No tests yet. <a href="{{ url_for('main.generate') }}">Generate one</a>.</p>{% endif %}
+    </table></div>
+    {% else %}<div class="empty">No tests yet. <a href="{{ url_for('main.generate') }}">Generate one</a>.</div>{% endif %}
   </div>
 </div>
 {% endblock %}

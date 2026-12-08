@@ -1,6 +1,8 @@
 {% extends "base.html" %}
+{% block title %}{{ 'Edit question' if editing else 'Add question' }} · Exam Item Bank{% endblock %}
 {% block content %}
-<h1>{{ 'Edit question #' ~ q.id if editing else 'Add question' }}</h1>
+<div class="crumbs"><a href="{{ url_for('main.questions') }}">Question Bank</a><span>/</span>{{ 'Edit #' ~ q.id if editing else 'New question' }}</div>
+<div class="page-head"><h1>{{ 'Edit question #' ~ q.id if editing else 'Add question' }}</h1></div>
 <form method="post" class="card">
   <div class="row">
     <div><label for="topic">Topic</label>
@@ -19,20 +21,22 @@
   <label for="text">Question</label>
   <textarea id="text" name="text" required>{{ q.text }}</textarea>
   <div id="choices-box">
-    <label for="choices">Choices (one per line, multiple choice only)</label>
+    <label for="choices">Choices <span class="muted" style="font-weight:400">(one per line)</span></label>
     <textarea id="choices" name="choices">{{ q.choices|join('\n') if q.qtype == 'mcq' }}</textarea>
   </div>
   <label for="answer">Correct answer</label>
   <input type="text" id="answer" name="answer" value="{{ q.answer }}" required>
-  <p class="muted">For multiple choice, type the correct choice exactly as written above. For True/False, type True or False.</p>
-  <div class="actions">
+  <p class="hint" id="answer-hint"></p>
+  <div class="actions" style="margin-top:18px">
     <button type="submit">Save</button>
     {% if not editing %}<button type="submit" class="secondary" name="again" value="1">Save and add another</button>{% endif %}
     <a class="btn secondary" href="{{ url_for('main.question_detail', qid=q.id) if editing else url_for('main.questions') }}">Cancel</a>
   </div>
 </form>
 <script>
-  const t=document.getElementById('qtype'),b=document.getElementById('choices-box');
-  const s=()=>{b.style.display=t.value==='mcq'?'':'none'};t.addEventListener('change',s);s();
+  const t=document.getElementById('qtype'),b=document.getElementById('choices-box'),h=document.getElementById('answer-hint');
+  const hints={mcq:'Type the correct choice exactly as written above.',tf:'Type True or False.',short:'Type the expected answer.'};
+  const s=()=>{b.style.display=t.value==='mcq'?'':'none';h.textContent=hints[t.value]||''};
+  t.addEventListener('change',s);s();
 </script>
 {% endblock %}

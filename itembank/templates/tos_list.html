@@ -1,19 +1,24 @@
 {% extends "base.html" %}
+{% block title %}Table of Specs · Exam Item Bank{% endblock %}
 {% block content %}
-<h1>Tables of Specifications</h1>
-<p class="muted">A TOS says how many items each test takes from each topic and difficulty. The generator follows it exactly.</p>
-<div class="actions"><a class="btn" href="{{ url_for('main.tos_form') }}">New TOS</a></div>
+<div class="page-head">
+  <div>
+    <h1>Tables of Specifications</h1>
+    <p class="sub">A TOS says how many items a test takes from each topic and difficulty. The generator follows it exactly.</p>
+  </div>
+  <div class="head-actions"><a class="btn" href="{{ url_for('main.tos_form') }}">New TOS</a></div>
+</div>
 {% for tos in items %}
 <div class="card">
-  <div class="actions" style="justify-content:space-between;margin-bottom:8px">
-    <b style="font-size:17px">{{ tos.name }}</b>
-    <span>
+  <div class="card-head">
+    <b>{{ tos.name }}</b>
+    <span class="actions" style="margin:0">
       <a class="btn small" href="{{ url_for('main.generate', tos_id=tos.id) }}">Generate test</a>
       <a class="btn small secondary" href="{{ url_for('main.tos_form', tos_id=tos.id) }}">Edit</a>
       <form class="inline" method="post" action="{{ url_for('main.tos_delete', tos_id=tos.id) }}" onsubmit="return confirm('Delete this TOS?')"><button class="small danger">Delete</button></form>
     </span>
   </div>
-  <table>
+  <div class="table-wrap"><table>
     <tr><th>Topic</th><th>Difficulty</th><th class="num">Items</th><th class="num">In bank</th></tr>
     {% for r in tos.rules %}
     {% set row = matrix.get(r.topic, {}) %}
@@ -22,9 +27,9 @@
         <td class="num {{ 'shortage' if have < r.count }}">{{ have }}</td></tr>
     {% endfor %}
     <tr><th>Total</th><th></th><th class="num">{{ tos.total_items }}</th><th></th></tr>
-  </table>
+  </table></div>
 </div>
 {% else %}
-<div class="card muted">No TOS yet.</div>
+<div class="empty">No TOS yet. <a href="{{ url_for('main.tos_form') }}">Create the first one</a>.</div>
 {% endfor %}
 {% endblock %}
