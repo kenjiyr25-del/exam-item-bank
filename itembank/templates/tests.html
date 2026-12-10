@@ -1,24 +1,18 @@
 {% extends "base.html" %}
-{% block title %}History · Exam Item Bank{% endblock %}
+{% block title %}Test history · Exam Item Bank{% endblock %}
+{% block heading %}Test <i>history</i>{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Test history</h1>
-    <p class="sub">Every generated test is saved with its seed, so it can be reprinted exactly.</p>
-  </div>
-  <div class="head-actions"><a class="btn" href="{{ url_for('main.generate') }}">Generate test</a></div>
-</div>
-<div class="table-wrap">
+<div class="table-card">
 <table>
   <tr><th>#</th><th>Title</th><th>Course</th><th>TOS</th><th class="num">Sets</th><th class="num">Items/set</th><th class="num">Unique items</th><th>Seed</th><th>Created</th></tr>
   {% for t in tests %}
   <tr>
-    <td class="muted">{{ t.id }}</td><td><a href="{{ url_for('main.test_view', test_id=t.id) }}">{{ t.title }}</a></td>
+    <td class="muted mono">{{ t.id }}</td><td><a href="{{ url_for('main.test_view', test_id=t.id) }}">{{ t.title }}</a></td>
     <td>{{ t.course }}</td><td>{{ t.tos_name }}</td><td class="num">{{ t.num_sets }}</td>
-    <td class="num">{{ t.items_per_set }}</td><td class="num">{{ t.unique_items }}</td><td class="muted">{{ t.seed }}</td><td class="muted">{{ t.created_at }}</td>
+    <td class="num">{{ t.items_per_set }}</td><td class="num">{{ t.unique_items }}</td><td class="muted mono">{{ t.seed }}</td><td class="muted">{{ t.created_at }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="9" class="muted" style="text-align:center;padding:24px">No tests generated yet. <a href="{{ url_for('main.generate') }}">Generate one</a>.</td></tr>
+  <tr><td colspan="9" class="muted">No tests generated yet.</td></tr>
   {% endfor %}
 </table>
 </div>

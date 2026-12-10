@@ -137,4 +137,22 @@ def test_seeded_app_has_sample_data(tmp_path):
     app = create_app({"TESTING": True, "DATABASE": str(tmp_path / "s.db"),
                       "EXPORT_DIR": str(tmp_path / "e"), "SEED_SAMPLE": True, "APP_PASSWORD": ""})
     page = app.test_client().get("/").data.decode()
-    assert re.search(r"Active questions</div><div class=\"stat\">40<", page)
+    assert re.search(r"Active questions</small><b>40</b>", page)
+
+
+def test_railway_volume_path_is_used(tmp_path, monkeypatch):
+    from itembank import create_app
+    monkeypatch.delenv("DATABASE_PATH", raising=False)
+    monkeypatch.delenv("EXPORT_DIR", raising=False)
+    monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(tmp_path / "vol"))
+    app = create_app({"TESTING": True, "SEED_SAMPLE": False})
+    assert app.config["DATABASE"] == str(tmp_path / "vol" / "itembank.db")
+    assert app.config["EXPORT_DIR"] == str(tmp_path / "vol" / "exports")
+
+
+def test_database_path_wins_over_railway_volume(tmp_path, monkeypatch):
+    from itembank import create_app
+    monkeypatch.setenv("RAILWAY_VOLUME_MOUNT_PATH", str(tmp_path / "vol"))
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "custom.db"))
+    app = create_app({"TESTING": True, "SEED_SAMPLE": False})
+    assert app.config["DATABASE"] == str(tmp_path / "custom.db")

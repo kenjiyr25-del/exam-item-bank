@@ -1,39 +1,38 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Edit' if tos.id else 'New' }} TOS · Exam Item Bank{% endblock %}
+{% block heading %}{{ 'Edit' if tos.id else 'New' }} table of <i>specifications</i>{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="{{ url_for('main.tos_list') }}">Table of Specs</a><span>/</span>{{ 'Edit' if tos.id else 'New' }}</div>
-<div class="page-head"><h1>{{ 'Edit' if tos.id else 'New' }} Table of Specifications</h1></div>
 <form method="post" class="card">
-  <label for="name" style="margin-top:0">Name</label>
+  <label for="name">Name</label>
   <input type="text" id="name" name="name" value="{{ tos.name }}" placeholder="e.g. Midterm Exam - Python Basics" required>
   <h2>Rules</h2>
-  <div class="rule-row head muted"><span>Topic</span><span>Difficulty</span><span>Items</span><span></span></div>
+  <div class="rule-row head"><span>Topic</span><span>Difficulty</span><span>Items</span><span></span></div>
   <div id="rules">
     {% set rules = tos.rules if tos.rules else [none] %}
     {% for r in rules %}
     <div class="rule-row">
-      <input type="text" name="rule_topic" list="topic-list" value="{{ r.topic if r else '' }}" placeholder="Topic" aria-label="Topic">
-      <select name="rule_difficulty" aria-label="Difficulty">
+      <input type="text" name="rule_topic" list="topic-list" value="{{ r.topic if r else '' }}" placeholder="Topic">
+      <select name="rule_difficulty">
         {% for d in DIFFICULTIES + ('any',) %}<option value="{{ d }}" {{ 'selected' if r and r.difficulty == d }}>{{ d }}</option>{% endfor %}
       </select>
-      <input type="number" name="rule_count" min="1" value="{{ r.count if r else 1 }}" aria-label="Number of items">
-      <button type="button" class="secondary small" onclick="removeRow(this)" aria-label="Remove rule">✕</button>
+      <input type="number" name="rule_count" min="1" value="{{ r.count if r else 1 }}">
+      <button type="button" class="secondary small" onclick="removeRow(this)" aria-label="Remove rule">&times;</button>
     </div>
     {% endfor %}
   </div>
   <datalist id="topic-list">{% for t in topics %}<option value="{{ t }}">{% endfor %}</datalist>
-  <div class="actions"><button type="button" class="secondary small" onclick="addRow()">+ Add rule</button></div>
-  <div class="actions"><button type="submit">Save TOS</button><a class="btn secondary" href="{{ url_for('main.tos_list') }}">Cancel</a></div>
+  <div class="actions"><button type="button" class="secondary" onclick="addRow()">Add rule</button></div>
+  <div class="form-foot"><button type="submit">Save TOS</button><a class="btn secondary" href="{{ url_for('main.tos_list') }}">Cancel</a></div>
 </form>
 <h2>What the bank has</h2>
-{% if matrix %}
-<div class="table-wrap"><table>
+<div class="table-card">
+<table class="matrix">
   <tr><th>Topic</th>{% for d in DIFFICULTIES %}<th class="num">{{ d|capitalize }}</th>{% endfor %}</tr>
   {% for topic, row in matrix|dictsort %}
-  <tr><td>{{ topic }}</td>{% for d in DIFFICULTIES %}<td class="num">{{ row[d] }}</td>{% endfor %}</tr>
+  <tr><td>{{ topic }}</td>{% for d in DIFFICULTIES %}<td class="num {{ 'zero' if not row[d] }}">{{ row[d] }}</td>{% endfor %}</tr>
   {% endfor %}
-</table></div>
-{% else %}<div class="empty">The bank is empty. <a href="{{ url_for('main.question_new') }}">Add questions</a> first.</div>{% endif %}
+</table>
+</div>
 <script>
 function addRow(){const box=document.getElementById('rules');const row=box.firstElementChild.cloneNode(true);
 row.querySelector('input[type=text]').value='';row.querySelector('input[type=number]').value=1;box.appendChild(row);}

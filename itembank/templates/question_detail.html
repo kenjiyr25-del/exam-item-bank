@@ -1,42 +1,40 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Question #{{ q.id }} · Exam Item Bank{% endblock %}
+{% block eyebrow %}<a href="{{ url_for('main.questions', topic=q.topic) }}">{{ q.topic }}</a>{% endblock %}
+{% block heading %}Question <i>#{{ q.id }}</i>{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="{{ url_for('main.questions') }}">Question Bank</a><span>/</span><a href="{{ url_for('main.questions', topic=q.topic) }}">{{ q.topic }}</a><span>/</span>#{{ q.id }}</div>
-<div class="page-head">
-  <h1>Question #{{ q.id }}</h1>
-  <div class="head-actions">
-    <a class="btn" href="{{ url_for('main.question_edit', qid=q.id) }}">Edit</a>
-    <form class="inline" method="post" action="{{ url_for('main.question_archive', qid=q.id) }}">
-      <input type="hidden" name="archive" value="{{ '0' if q.archived else '1' }}">
-      <button class="secondary" type="submit">{{ 'Restore' if q.archived else 'Archive' }}</button>
-    </form>
-    <form class="inline" method="post" action="{{ url_for('main.question_delete', qid=q.id) }}" onsubmit="return confirm('Delete this question?')">
-      <button class="danger" type="submit">Delete</button>
-    </form>
-  </div>
+<div class="actions">
+  <a class="btn" href="{{ url_for('main.question_edit', qid=q.id) }}">{{ icon('edit', 16, 2) }}Edit</a>
+  <form class="inline" method="post" action="{{ url_for('main.question_archive', qid=q.id) }}">
+    <input type="hidden" name="archive" value="{{ '0' if q.archived else '1' }}">
+    <button class="secondary" type="submit">{{ 'Restore' if q.archived else 'Archive' }}</button>
+  </form>
+  <form class="inline" method="post" action="{{ url_for('main.question_delete', qid=q.id) }}" onsubmit="return confirm('Delete this question?')">
+    <button class="danger" type="submit">Delete</button>
+  </form>
+  <a class="btn secondary" href="{{ url_for('main.questions', topic=q.topic) }}">{{ icon('back', 16, 2) }}Back to {{ q.topic }}</a>
 </div>
 <div class="card">
-  <div class="chips" style="margin:0">
-    <span class="chip">{{ q.topic }}</span>
-    <span class="badge {{ q.difficulty }}">{{ q.difficulty }}</span>
-    <span class="chip">{{ q.qtype|upper }}</span>
-    {% if q.archived %}<span class="badge gray">archived</span>{% endif %}
-    {% if q.author %}<span class="muted">by {{ q.author }}</span>{% endif %}
-  </div>
-  <p class="q-text">{{ q.text }}</p>
+  <div class="meta-row"><b style="color:var(--ink)">{{ q.topic }}</b><span class="badge {{ q.difficulty }}">{{ q.difficulty }}</span><span class="type">{{ q.qtype|upper }}</span>
+     {% if q.archived %}<span class="badge gray">archived</span>{% endif %}
+     {% if q.author %}<span>by {{ q.author }}</span>{% endif %}</div>
+  <p class="qtext">{{ q.text }}</p>
   {% if q.qtype == 'mcq' %}
   <ol class="choices">{% for c in q.choices %}<li class="{{ 'correct' if c == q.answer }}">{{ c }}</li>{% endfor %}</ol>
   {% else %}
-  <p>Answer: <span class="correct">{{ q.answer }}</span></p>
+  <div class="answer-box">{{ icon('check', 16, 2.4) }}Answer: <span class="correct">{{ q.answer }}</span></div>
   {% endif %}
 </div>
-<h2>Usage history ({{ history|length }} test{{ '' if history|length == 1 else 's' }})</h2>
+<div class="sh"><h2>Usage history <span class="pill accent">{{ history|length }} test{{ '' if history|length == 1 else 's' }}</span></h2></div>
 {% if history %}
-<div class="table-wrap"><table>
+<div class="table-card">
+<table>
   <tr><th>Test</th><th>Course</th><th>Sets</th><th>Date</th></tr>
   {% for h in history %}
   <tr><td><a href="{{ url_for('main.test_view', test_id=h.id) }}">{{ h.title }}</a></td><td>{{ h.course }}</td><td>{{ h.sets }}</td><td class="muted">{{ h.created_at }}</td></tr>
   {% endfor %}
-</table></div>
+</table>
+</div>
 {% else %}<div class="empty">Not used in any test yet.</div>{% endif %}
 {% endblock %}

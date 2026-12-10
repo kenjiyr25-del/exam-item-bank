@@ -8,7 +8,7 @@
 tests from a Table of Specifications (TOS), produces several randomized sets (Set A, B, C...) with
 answer keys, tracks how often each question was used, and exports printable exams.
 
-Stack: Python 3.10+, Flask, SQLite, pytest, gunicorn. Deploy target: **Hostinger VPS** (Render config also included).
+Stack: Python 3.10+, Flask, SQLite, pytest, gunicorn. Deploy targets: **Render** (free, `render.yaml` Blueprint) or **Railway** (Pro plan, with a Volume so data is kept).
 
 ---
 
@@ -65,12 +65,11 @@ exam-item-bank/
 │   ├── templates/       # HTML (Jinja2)
 │   └── static/style.css
 ├── sample_data/sample_questions.csv   # 40 Python questions, loaded on first run
-├── tests/               # pytest (46 tests)
+├── tests/               # pytest (48 tests)
 ├── wsgi.py              # gunicorn entry point
-├── passenger_wsgi.py    # Passenger entry point (cPanel-style Python App hosting)
-├── deploy/hostinger-vps/  # setup.sh, systemd service, nginx config
-├── Dockerfile           # for Hostinger VPS Docker Manager (optional)
-├── render.yaml, Procfile
+├── render.yaml          # Render Blueprint (deployment settings)
+├── .python-version      # Python version for Render and Railway
+├── .env.example         # list of environment variables
 └── requirements.txt
 ```
 
@@ -98,88 +97,213 @@ pytest -v
 |---|---|---|
 | `SECRET_KEY` | `dev-change-me` | Flask session key. **Set a long random value in production.** |
 | `APP_PASSWORD` | empty (no login) | If set, every page asks for this password first. |
-| `DATABASE_PATH` | `data/itembank.db` | Where the SQLite file lives. |
+| `DATABASE_PATH` | `data/itembank.db` | Where the SQLite file lives. On Railway, if a Volume is attached and this is not set, the app uses `<volume>/itembank.db` automatically (from `RAILWAY_VOLUME_MOUNT_PATH`). |
 | `EXPORT_DIR` | `data/exports` | Where `.txt` exports are written. |
 | `SEED_SAMPLE` | `1` | Load sample questions when the database is empty. Set `0` for a blank bank. |
 
 ---
 
-## Deploy on Hostinger
+## Deploy on Render
 
-> **Which Hostinger plan?** Hostinger's regular Web/Cloud hosting plans run PHP sites and do not
-> run Flask apps. Use a **Hostinger VPS** (KVM 1 is enough). Option A below is the recommended path.
+[Render](https://render.com) runs the app straight from a GitHub repository. The file
+`render.yaml` in this folder (a "Blueprint") already tells Render how to install and start it,
+so you mostly click through. It takes about 10 minutes the first time.
 
-### Option A: Hostinger VPS with the setup script (recommended, ~10 minutes)
+### What you need
 
-1. **Buy/open a VPS** in hPanel → **VPS**. Choose the OS template **Ubuntu 24.04** (plain, no panel).
-   Note the VPS **IP address** and set a **root password** (hPanel → VPS → Settings).
-2. **Point your domain** (optional but needed for HTTPS): hPanel → **Domains → DNS / Nameservers**,
-   add an **A record** for `@` (and `www`) pointing to the VPS IP. If you have no domain, you can use the IP.
-3. **Upload the project.** From your computer:
+- A free **GitHub** account: https://github.com
+- A free **Render** account: https://render.com (choose **Sign in with GitHub**, it makes step 3 easier)
+- Git installed on your computer (`git --version` to check), or GitHub Desktop
+
+### Step 1. Put the project on GitHub
+
+1. On GitHub, click **+ → New repository**. Name it `exam-item-bank`. Leave
+   "Add a README" unchecked. It can be **Private** or **Public**. Click **Create repository**.
+2. On your computer, open a terminal **inside the project folder** (the one that contains
+   `render.yaml` and `wsgi.py`) and run, replacing `YOUR-USERNAME`:
    ```bash
-   scp exam-item-bank.zip root@YOUR_VPS_IP:/root/
+   git init
+   git add .
+   git commit -m "Exam Item Bank"
+   git branch -M main
+   git remote add origin https://github.com/YOUR-USERNAME/exam-item-bank.git
+   git push -u origin main
    ```
-   (Or use hPanel → VPS → **Browser terminal** and `git clone` your repo.)
-4. **SSH in and run the setup script:**
-   ```bash
-   ssh root@YOUR_VPS_IP
-   apt-get update && apt-get install -y unzip
-   unzip exam-item-bank.zip && cd exam-item-bank
-   bash deploy/hostinger-vps/setup.sh yourdomain.com     # or your VPS IP
-   ```
-   The script installs Python, nginx and certbot, copies the app to `/var/www/exam-item-bank`,
-   creates a virtualenv, installs requirements, writes `.env` with a random `SECRET_KEY`,
-   starts the app with **gunicorn** under **systemd**, configures **nginx**, and requests a free
-   **HTTPS** certificate.
-5. **Set the password** so answer keys are private:
-   ```bash
-   nano /var/www/exam-item-bank/.env        # set APP_PASSWORD=...
-   systemctl restart itembank
-   ```
-6. Open `https://yourdomain.com`. Done.
+   Refresh the GitHub page. You should see `render.yaml` at the top level of the repository.
+   (If it is inside another folder, Render won't find it. Push from the folder that holds it.)
 
-**Firewall:** if hPanel's VPS firewall is enabled, allow ports **80** and **443**.
+### Step 2. Create the service on Render (Blueprint, recommended)
 
-**Updating later:** copy the new files over `/var/www/exam-item-bank` (keep `data/` and `.env`), then
-```bash
-cd /var/www/exam-item-bank && venv/bin/pip install -r requirements.txt && systemctl restart itembank
+1. In the Render Dashboard, click **New + → Blueprint**.
+2. Click **Connect GitHub** if asked, allow access to the `exam-item-bank` repository, then
+   select it.
+3. Render reads `render.yaml` and shows one web service, `exam-item-bank`, on the **Free** plan.
+   Give the Blueprint any name.
+4. Render asks for a value for **`APP_PASSWORD`**. Type the password instructors will use to
+   log in (this keeps answer keys private). `SECRET_KEY` is filled in automatically with a random
+   value, so you don't type it.
+5. Click **Deploy Blueprint** (or **Apply**). Watch the log. The build runs
+   `pip install -r requirements.txt` and then starts gunicorn. When it says **Live**, you're done.
+6. Open the URL shown at the top of the service page, like
+   `https://exam-item-bank-xxxx.onrender.com`. Log in with your `APP_PASSWORD`.
+   The bank already has 40 sample questions and a sample TOS, so try **Generate Test**.
+
+### Step 2 (alternative). Create a Web Service by hand
+
+Use this only if you don't want the Blueprint. Click **New + → Web Service**, pick the repository,
+and fill in:
+
+| Field | Value |
+|---|---|
+| Language / Runtime | **Python 3** |
+| Branch | `main` |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60` |
+| Instance Type | **Free** |
+
+Under **Environment Variables** add:
+
+| Key | Value |
+|---|---|
+| `SECRET_KEY` | click **Generate** (or paste any long random text) |
+| `APP_PASSWORD` | the instructors' password |
+| `SEED_SAMPLE` | `1` |
+| `PYTHON_VERSION` | `3.12.7` |
+
+Under **Advanced**, set **Health Check Path** to `/health`. Click **Create Web Service**.
+
+### Step 3. Changing settings and updating the app
+
+- **Change the password:** service page → **Environment** → edit `APP_PASSWORD` → **Save changes**.
+  Render restarts the app with the new value.
+- **Deploy new code:** commit and `git push`. Render redeploys automatically.
+- **Logs:** service page → **Logs**. If a deploy fails, the error is at the bottom.
+
+### About saving data on Render's free plan (read this)
+
+The free plan has **no permanent storage**. The SQLite file (`data/itembank.db`) lives on the
+service's temporary disk, which is wiped every time the app **redeploys or restarts**. A free
+service also goes to sleep after about 15 minutes with no visitors (the next visit takes up to a
+minute to wake it), and waking up counts as a restart.
+
+What this project does about it:
+
+- `SEED_SAMPLE=1` is set in `render.yaml`, so every time the app starts with an empty database it
+  reloads the **40 sample questions and the sample TOS**. The app is never empty, which is fine for
+  a demo or a class presentation.
+- Questions, TOS rules and test history you **add** on the free plan will disappear at the next
+  restart. Before that, use **Question Bank → Export CSV** to keep a copy, and
+  **Import CSV** to load it back.
+
+**To keep data permanently**, upgrade the service to a paid instance (for example **Starter**) and
+attach a Render **Persistent Disk**. In `render.yaml`, change `plan: free` to `plan: starter` and
+uncomment the `disk:` lines (mount path `/opt/render/project/src/data`, 1 GB is plenty), then push.
+Render does not allow disks on free services. With a disk you can keep `SEED_SAMPLE=1`: the
+samples only load when the database is empty, so they won't be added twice.
+
+---
+
+## Deploy on Railway (Pro plan)
+
+[Railway](https://railway.com) also runs the app from GitHub. Unlike Render's free plan, Railway
+lets you attach a **Volume** (a permanent disk), so questions, TOS rules and test history are
+**kept** across redeploys and restarts. These steps assume your Railway workspace is on the
+**Pro** plan. They take about 10–15 minutes.
+
+> **Why there is no `railway.json` file.** Railway stopped reading `railway.json` /
+> `railway.toml` on 1 December 2026. Its replacement (`.railway/railway.ts`) needs Node.js and the
+> Railway CLI, which is a lot of extra setup for a Python project. Instead, you enter the few
+> settings below once in the Railway dashboard. The app itself is already Railway-ready: Railway
+> detects Python from `requirements.txt`, reads the version from `.python-version`, and the app
+> finds the Volume on its own.
+
+### Step 1. Put the project on GitHub
+
+Same as **Step 1** in the Render guide above. If you already pushed it, skip this.
+
+### Step 2. Create the project on Railway
+
+1. Go to https://railway.com and log in (use **Login with GitHub**).
+2. Make sure the workspace selected at the top left is your **Pro** workspace.
+3. Click **New Project → Deploy from GitHub repo**. If asked, click **Configure GitHub App** and
+   give Railway access to the `exam-item-bank` repository. Then select it.
+4. Railway creates a service and starts a first build. It's fine if this first deploy fails or
+   looks unfinished; you'll add the settings next.
+
+### Step 3. Set the start command and health check
+
+Click the service box, then the **Settings** tab, and scroll to **Deploy**:
+
+| Setting | Value |
+|---|---|
+| Custom Start Command | `gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 60` |
+| Healthcheck Path | `/health` |
+
+Keep `--workers 1`: SQLite should be used by one process. The 8 threads still let many people use
+the app at once.
+
+### Step 4. Add a Volume (this is what keeps your data)
+
+1. On the project canvas (the page with the service box), click **+ Create** (or right-click an
+   empty spot, or press `Ctrl/Cmd + K`) and choose **Volume**.
+2. Attach it to the `exam-item-bank` service.
+3. Set **Mount path** to `/data`.
+
+The database file will live at `/data/itembank.db` on the Volume.
+
+### Step 5. Add the environment variables
+
+Click the service, open the **Variables** tab, and add (use **+ New Variable**, or **Raw Editor**
+to paste them all at once):
+
+| Variable | Value |
+|---|---|
+| `SECRET_KEY` | a long random string. Make one with `python -c "import secrets; print(secrets.token_hex(32))"` and paste the result. |
+| `APP_PASSWORD` | the password instructors will use to log in |
+| `DATABASE_PATH` | `/data/itembank.db` |
+| `SEED_SAMPLE` | `1` (loads the 40 sample questions only the very first time, when the Volume is empty) |
+
+Raw Editor version (replace the two values):
+
+```
+SECRET_KEY=paste-your-long-random-string
+APP_PASSWORD=your-instructor-password
+DATABASE_PATH=/data/itembank.db
+SEED_SAMPLE=1
 ```
 
-**Useful commands:** `systemctl status itembank`, `journalctl -u itembank -f` (logs), `nginx -t`.
+### Step 6. Deploy
 
-**Backups:** the whole database is one file, `/var/www/exam-item-bank/data/itembank.db`. Copy it,
-or use **Question Bank → Export CSV**.
+Railway collects your changes as "staged changes". Click the purple **Deploy** button at the top
+of the canvas to apply them. Open the **Deployments** tab and wait until the newest deployment
+shows **Active** (green). In **View logs** you should see gunicorn say `Listening at: http://0.0.0.0:...`.
 
-### Option B: Hostinger VPS with Docker
+### Step 7. Get a public web address
 
-If you chose the **Ubuntu with Docker** template (or use hPanel's Docker Manager):
+Service → **Settings → Networking → Generate Domain**. If Railway asks for a port, enter the port
+from the log line above (Railway usually uses `8080`). You get an address like
+`https://exam-item-bank-production.up.railway.app`. Open it and log in with your `APP_PASSWORD`.
 
-```bash
-cd exam-item-bank
-docker build -t itembank .
-docker run -d --name itembank --restart unless-stopped -p 80:8000 \
-  -e SECRET_KEY=change-me -e APP_PASSWORD=your-password \
-  -v itembank-data:/app/data itembank
-```
+### Check that data is really saved
 
-### Option C: Hosts with "Setup Python App" (cPanel / Passenger)
+Add a test question, then click the service's **⋮ → Redeploy**. After it's Active again, the
+question should still be there. If it disappeared, check that the Volume is attached to this
+service with mount path `/data` and that `DATABASE_PATH` is `/data/itembank.db`.
 
-Some hosting panels (cPanel with CloudLinux) have a **Setup Python App** tool. If yours does:
-set **Application root** to the uploaded folder, **Application startup file** to `passenger_wsgi.py`,
-**Application entry point** to `application`, click **Create**, then run
-`pip install -r requirements.txt` from the app's virtualenv and add the environment variables above.
+### Updating and maintenance
 
-### Option D: Render (backup)
-
-Push to GitHub, then on Render choose **New → Blueprint** and select the repo. `render.yaml`
-configures everything. Note: Render's free plan has no persistent disk, so the SQLite file resets on
-redeploy. Add a Render Disk mounted at `/opt/render/project/src/data` to keep data.
+- **Deploy new code:** `git push`. Railway rebuilds automatically. The Volume is not touched.
+- **Change the password:** **Variables** tab → edit `APP_PASSWORD` → **Deploy**.
+- **Backups:** use **Question Bank → Export CSV** regularly. If your Volume shows a **Backups**
+  tab, you can also schedule Volume backups there.
+- With a Volume attached, a redeploy has a few seconds of downtime while the old copy stops and
+  the new one starts. This is normal.
 
 ---
 
 ## Testing
 
-46 pytest tests cover:
+48 pytest tests cover:
 
 - **models**: validation of questions and TOS rules, answer letter after shuffling
 - **generator**: TOS followed exactly, same seed gives same test, sets don't overlap when the bank
@@ -187,10 +311,11 @@ redeploy. Add a Render Disk mounted at `/opt/render/project/src/data` to keep da
   archived items excluded, choices shuffled with a correct key
 - **file I/O**: CSV and JSON round trips, bad-row reporting, `.txt` export, safe filenames
 - **web app**: every page loads, add/edit/import/export, full generate → print → download → history
-  flow, archive instead of delete for used items, password gate
+  flow, archive instead of delete for used items, password gate, Railway Volume path detection
 
 ## Notes and limits
 
 - One shared password (`APP_PASSWORD`) protects the app; there are no per-user accounts.
-- SQLite fits a department-sized bank (thousands of questions). Keep one gunicorn server.
+- SQLite fits a department-sized bank (thousands of questions). Keep one gunicorn worker (`--workers 1`), as both deploy guides do.
+- On Render's free plan, data resets on every restart (see "About saving data on Render's free plan").
 - For PDFs, open the printable page and choose **Save as PDF** in the print dialog.

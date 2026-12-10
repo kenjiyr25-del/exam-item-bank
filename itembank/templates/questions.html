@@ -1,16 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Question Bank · Exam Item Bank{% endblock %}
+{% block title %}Question bank · Exam Item Bank{% endblock %}
+{% block heading %}Question <i>bank</i>{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Question Bank</h1>
-    <p class="sub">All questions, grouped by topic and difficulty.</p>
-  </div>
-  <div class="head-actions">
-    <a class="btn secondary" href="{{ url_for('main.question_import') }}">Import CSV</a>
-    <a class="btn secondary" href="{{ url_for('main.question_export') }}">Export CSV</a>
-    <a class="btn" href="{{ url_for('main.question_new', topic=topic or '') }}">Add question</a>
-  </div>
+<div class="actions">
+  <a class="btn" href="{{ url_for('main.question_new', topic=topic or '') }}">Add question</a>
+  <a class="btn secondary" href="{{ url_for('main.question_import') }}">Import CSV</a>
+  <a class="btn secondary" href="{{ url_for('main.question_export') }}">Export CSV</a>
 </div>
 <form class="filters card" method="get">
   <div><label for="f-topic">Topic</label>
@@ -21,27 +16,26 @@
     <select id="f-diff" name="difficulty"><option value="">Any</option>
       {% for d in DIFFICULTIES %}<option value="{{ d }}" {{ 'selected' if d == difficulty }}>{{ d|capitalize }}</option>{% endfor %}
     </select></div>
-  <div style="flex:1"><label for="f-q">Search text</label><input type="text" id="f-q" name="q" value="{{ search }}" placeholder="Words in the question"></div>
-  <div><label class="check" style="margin:0 0 9px"><input type="checkbox" name="archived" value="1" {{ 'checked' if show_archived }}> Show archived</label></div>
-  <div class="actions" style="margin:0"><button type="submit">Filter</button>
-    {% if topic or difficulty or search or show_archived %}<a class="btn secondary" href="{{ url_for('main.questions') }}">Clear</a>{% endif %}</div>
+  <div class="grow"><label for="f-q">Search text</label><input type="text" id="f-q" name="q" value="{{ search }}" placeholder="Words in the question"></div>
+  <div><label class="check"><input type="checkbox" name="archived" value="1" {{ 'checked' if show_archived }}> Show archived</label></div>
+  <div><button type="submit" style="margin-bottom:1px">Filter</button></div>
 </form>
-<p class="muted" style="margin:0 0 8px">{{ questions|length }} question{{ '' if questions|length == 1 else 's' }}</p>
-<div class="table-wrap">
+<div class="sh" style="margin-top:6px"><h2>{{ questions|length }} question{{ '' if questions|length == 1 else 's' }}</h2>{% if topic or difficulty or search or show_archived %}<a class="lnk" href="{{ url_for('main.questions') }}">Clear filters</a>{% endif %}</div>
+<div class="table-card">
 <table>
   <tr><th>#</th><th>Topic</th><th>Level</th><th>Type</th><th>Question</th><th class="num">Used in</th><th>Last used</th></tr>
   {% for q in questions %}
   <tr>
-    <td class="muted">{{ q.id }}</td>
+    <td class="muted mono">{{ q.id }}</td>
     <td>{{ q.topic }}</td>
     <td><span class="badge {{ q.difficulty }}">{{ q.difficulty }}</span>{% if q.archived %} <span class="badge gray">archived</span>{% endif %}</td>
-    <td>{{ q.qtype|upper }}</td>
+    <td><span class="type">{{ q.qtype|upper }}</span></td>
     <td><a href="{{ url_for('main.question_detail', qid=q.id) }}">{{ q.text|truncate(90) }}</a></td>
     <td class="num">{{ q.times_used }}</td>
     <td class="muted">{{ q.last_used or '—' }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="7" class="muted" style="text-align:center;padding:24px">No questions match. <a href="{{ url_for('main.question_new') }}">Add one</a>.</td></tr>
+  <tr><td colspan="7" class="muted">No questions match.</td></tr>
   {% endfor %}
 </table>
 </div>

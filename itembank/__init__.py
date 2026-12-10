@@ -12,12 +12,23 @@ DATA_DIR = os.path.join(BASE_DIR, "data")
 SAMPLE_CSV = os.path.join(BASE_DIR, "sample_data", "sample_questions.csv")
 
 
+def data_dir() -> str:
+    """Folder for the database and exports.
+
+    On Railway, when a Volume is attached, Railway sets RAILWAY_VOLUME_MOUNT_PATH
+    (for example /data). Using it means the database lives on the volume and
+    survives redeploys even if DATABASE_PATH was not set.
+    """
+    return os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") or DATA_DIR
+
+
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
+    base = data_dir()
     app.config.update(
-        SECRET_KEY=os.environ.get("SECRET_KEY", "dev-change-me"),
-        DATABASE=os.environ.get("DATABASE_PATH", os.path.join(DATA_DIR, "itembank.db")),
-        EXPORT_DIR=os.environ.get("EXPORT_DIR", os.path.join(DATA_DIR, "exports")),
+        SECRET_KEY=os.environ.get("SECRET_KEY") or "dev-change-me",
+        DATABASE=os.environ.get("DATABASE_PATH") or os.path.join(base, "itembank.db"),
+        EXPORT_DIR=os.environ.get("EXPORT_DIR") or os.path.join(base, "exports"),
         # If APP_PASSWORD is set, every page asks for it first (keeps answer keys private).
         APP_PASSWORD=os.environ.get("APP_PASSWORD", ""),
         # Load the sample questions the first time the database is created.

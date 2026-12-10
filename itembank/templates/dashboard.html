@@ -1,82 +1,98 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Dashboard · Exam Item Bank{% endblock %}
+{% block heading %}Dashboard <i>overview</i>{% endblock %}
 {% block content %}
-{% set has_tests = tests|length > 0 %}
-<div class="page-head">
-  <div>
-    <h1>Dashboard</h1>
-    <p class="sub">What is in the question bank, and which tests were made recently.</p>
+{% set hard_pct = (totals['hard'] * 100 / total)|round|int if total else 0 %}
+<section class="stats">
+  <div class="st wide"><small>Active questions</small><b>{{ total }}</b>
+    <span class="seg">{% for d in DIFFICULTIES %}{% if totals[d] %}<i class="{{ d }}" style="flex:{{ totals[d] }}"></i>{% endif %}{% endfor %}</span>
+    <em>{% for d in DIFFICULTIES %}{{ totals[d] }} {{ d }}{{ ' · ' if not loop.last }}{% endfor %}</em></div>
+  <div class="st"><small>Hard share</small><b>{{ hard_pct }}%</b><em>{{ totals['hard'] }} of {{ total }} questions are hard</em></div>
+  <div class="st"><small>Never used</small><b>{{ never_used }}</b><em>{{ ((never_used * 100 / total)|round|int if total else 0) }}% of the bank</em></div>
+  <div class="st"><small>Tests generated</small><b>{{ test_count }}</b><em>{{ printed_sets }} set{{ '' if printed_sets == 1 else 's' }} in all</em></div>
+</section>
+
+<section>
+  <div class="sh"><h2>Exam status</h2><a class="lnk" href="{{ url_for('main.tests') }}">View history</a></div>
+  {% if tests %}
+  <div class="ecards">
+    {% for t in tests %}
+    <a class="ecard" href="{{ url_for('main.test_view', test_id=t.id) }}">
+      <div class="thumb"><div class="pg"><b>{{ t.title }} · Set A</b><hr><i style="width:90%"></i><i style="width:70%"></i><span class="opts"><u></u><u></u><u></u><u></u></span><i style="width:82%"></i><i style="width:64%"></i></div><div class="pg back"></div></div>
+      <div class="eb">
+        <div class="et"><h3>{{ t.title }}</h3><span class="pill accent">{{ t.num_sets }} set{{ '' if t.num_sets == 1 else 's' }}</span></div>
+        <p>{{ t.items_per_set }} items per set from “{{ t.tos_name }}”. {{ t.unique_items }} different questions used.</p>
+        <div class="ef"><span class="av">#{{ t.id }}</span><div><b>{{ t.course or 'No course set' }}</b><small>{{ t.created_at }} · seed {{ t.seed }}</small></div></div>
+      </div>
+    </a>
+    {% endfor %}
   </div>
-  <div class="head-actions">
-    <a class="btn secondary" href="{{ url_for('main.question_new') }}">Add question</a>
-    <a class="btn" href="{{ url_for('main.generate') }}">Generate test</a>
-  </div>
+  {% else %}
+  <div class="empty"><b>No tests yet</b>Generate your first test from a table of specifications. <a href="{{ url_for('main.generate') }}">Generate a test</a></div>
+  {% endif %}
+</section>
+
+<div class="lower">
+  <section class="box">
+    <div class="sh"><h2>Table of specs manager</h2><a class="lnk" href="{{ url_for('main.tos_form') }}">New table</a></div>
+    {% if readiness %}
+    {% set n_ready = readiness|selectattr('ready')|list|length %}
+    <div class="tabs" role="tablist">
+      <button class="on" data-filter="all">All <em>{{ readiness|length }}</em></button>
+      <button data-filter="ready">Ready <em>{{ n_ready }}</em></button>
+      <button data-filter="short">Short <em>{{ readiness|length - n_ready }}</em></button>
+    </div>
+    <div class="phead"><span>Table of specs</span><span>Bank supply</span><span></span></div>
+    {% for r in readiness %}
+    <div class="prow" data-state="{{ 'ready' if r.ready else 'short' }}">
+      <div class="pl"><b>{{ r.tos.name }}</b><small>{{ r.tos.rules|length }} rule{{ '' if r.tos.rules|length == 1 else 's' }} · {{ r.total }} items per set</small></div>
+      <div class="pb"><div class="bar {{ '' if r.ready else 'short' }}"><i style="width:{{ r.percent }}%"></i></div><small><b>{{ r.available }}</b> of {{ r.total }} items available</small></div>
+      {% if r.ready %}<a class="btn small" href="{{ url_for('main.generate', tos_id=r.tos.id) }}">Generate</a>
+      {% else %}<a class="btn small secondary" href="{{ url_for('main.question_new', topic=r.short_rules[0].topic) }}">Add items</a>{% endif %}
+    </div>
+    {% endfor %}
+    {% else %}
+    <div class="empty"><b>No tables of specifications</b><a href="{{ url_for('main.tos_form') }}">Create one</a> to start generating tests.</div>
+    {% endif %}
+  </section>
+
+  <section class="box">
+    <div class="sh"><h2>Topic coverage <span class="dot"></span></h2><a class="lnk" href="{{ url_for('main.questions') }}">All questions</a></div>
+    {% if next_ready %}
+    <div class="live"><div><small>Ready to generate</small><b>{{ next_ready.tos.name }}</b><span class="meta">{{ next_ready.total }} items · {{ next_ready.tos.rules|map(attribute='topic')|unique|list|length }} topics</span></div>
+      <a class="go" href="{{ url_for('main.generate', tos_id=next_ready.tos.id) }}">{{ icon('play', 14) }}<span>Generate</span></a></div>
+    {% endif %}
+    {% for topic, row in matrix|dictsort %}
+    {% set gaps = [] %}{% for d in DIFFICULTIES if not row[d] %}{% set _ = gaps.append(d) %}{% endfor %}
+    <a class="trow" href="{{ url_for('main.questions', topic=topic) }}" style="font-weight:400">
+      <span class="ck {{ 'warn' if gaps else 'ok' }}">{{ icon('warn' if gaps else 'check', 14, 2.2) }}</span>
+      <span><span class="tn">{{ topic }}</span><small>{{ row.values()|sum }} items{% if gaps %} · no {{ gaps|join(', ') }} items{% endif %}</small></span>
+      <span class="counts">{% for d in DIFFICULTIES %}<span class="mini {{ d if row[d] else 'zero' }}" title="{{ d|capitalize }}">{{ row[d] }}</span>{% endfor %}</span>
+    </a>
+    {% else %}
+    <div class="empty"><b>The bank is empty</b><a href="{{ url_for('main.question_new') }}">Add a question</a> or <a href="{{ url_for('main.question_import') }}">import a CSV</a>.</div>
+    {% endfor %}
+  </section>
 </div>
 
-{% if not (total > 0 and tos_count > 0 and has_tests) %}
-<div class="card">
-  <h2>Getting started</h2>
-  <ol class="steps">
-    <li class="{{ 'done' if total > 0 }}"><span class="step-num">1</span>
-      <span class="step-text"><b>Fill the question bank</b><a href="{{ url_for('main.question_new') }}">Add a question</a> or <a href="{{ url_for('main.question_import') }}">import a CSV</a>.</span></li>
-    <li class="{{ 'done' if tos_count > 0 }}"><span class="step-num">2</span>
-      <span class="step-text"><b>Create a table of specifications</b><a href="{{ url_for('main.tos_form') }}">Set how many items per topic and difficulty</a>.</span></li>
-    <li class="{{ 'done' if has_tests }}"><span class="step-num">3</span>
-      <span class="step-text"><b>Generate a test</b><a href="{{ url_for('main.generate') }}">Pick the TOS and the number of sets</a>.</span></li>
-  </ol>
-</div>
+{% if most_used %}
+<section class="box used-list" style="margin-top:20px">
+  <div class="sh"><h2>Most used questions</h2><span class="muted" style="font-size:12.5px">tests used in</span></div>
+  {% for q in most_used %}
+  <a class="trow" href="{{ url_for('main.question_detail', qid=q.id) }}" style="font-weight:400">
+    <span class="rank">{{ '%02d'|format(loop.index) }}</span>
+    <span><span class="tn">{{ q.text|truncate(90) }}</span><small>{{ q.topic }} · {{ q.qtype|upper }} <span class="badge {{ q.difficulty }}">{{ q.difficulty }}</span></small></span>
+    <b class="mono">{{ q.times_used }}</b>
+  </a>
+  {% endfor %}
+</section>
 {% endif %}
 
-<div class="stats">
-  <div class="stat-card"><div class="label">Active questions</div><div class="stat">{{ total }}</div></div>
-  {% for d in DIFFICULTIES %}
-  <div class="stat-card"><div class="label"><span class="dot {{ d }}"></span>{{ d|capitalize }}</div><div class="stat">{{ totals[d] }}</div></div>
-  {% endfor %}
-  <div class="stat-card"><div class="label">Never used</div><div class="stat">{{ never_used }}</div></div>
-  <div class="stat-card"><div class="label">Tables of specs</div><div class="stat">{{ tos_count }}</div></div>
-</div>
-
-<h2>Bank coverage by topic and difficulty</h2>
-{% if matrix %}
-<div class="table-wrap">
-<table class="matrix">
-  <tr><th>Topic</th>{% for d in DIFFICULTIES %}<th class="num">{{ d|capitalize }}</th>{% endfor %}<th class="num">Total</th></tr>
-  {% for topic, row in matrix|dictsort %}
-  <tr>
-    <td><a href="{{ url_for('main.questions', topic=topic) }}">{{ topic }}</a></td>
-    {% for d in DIFFICULTIES %}{% set n = row[d] %}<td class="cell {{ 'c0' if n == 0 else ('c1' if n < 3 else 'c2') }}">{{ n }}</td>{% endfor %}
-    <td class="num"><b>{{ row.values()|sum }}</b></td>
-  </tr>
-  {% endfor %}
-</table>
-</div>
-<div class="legend"><span><i class="l0"></i>none</span><span><i class="l1"></i>1-2 (low)</span><span><i class="l2"></i>3 or more</span></div>
-{% else %}
-<div class="empty">The bank is empty. <a href="{{ url_for('main.question_new') }}">Add a question</a> or <a href="{{ url_for('main.question_import') }}">import a CSV</a>.</div>
-{% endif %}
-
-<div class="grid wide">
-  <div>
-    <h2>Most used questions</h2>
-    {% if most_used %}
-    <div class="table-wrap"><table>
-      <tr><th>Question</th><th class="num">Tests</th></tr>
-      {% for q in most_used %}
-      <tr><td><a href="{{ url_for('main.question_detail', qid=q.id) }}">{{ q.text|truncate(70) }}</a></td><td class="num">{{ q.times_used }}</td></tr>
-      {% endfor %}
-    </table></div>
-    {% else %}<div class="empty">No tests generated yet.</div>{% endif %}
-  </div>
-  <div>
-    <h2>Recent tests</h2>
-    {% if tests %}
-    <div class="table-wrap"><table>
-      <tr><th>Title</th><th class="num">Sets</th><th>Created</th></tr>
-      {% for t in tests %}
-      <tr><td><a href="{{ url_for('main.test_view', test_id=t.id) }}">{{ t.title }}</a></td><td class="num">{{ t.num_sets }}</td><td class="muted">{{ t.created_at }}</td></tr>
-      {% endfor %}
-    </table></div>
-    {% else %}<div class="empty">No tests yet. <a href="{{ url_for('main.generate') }}">Generate one</a>.</div>{% endif %}
-  </div>
-</div>
+<script>
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  const f=b.dataset.filter;document.querySelectorAll('.prow').forEach(r=>r.hidden=!(f==='all'||r.dataset.state===f));
+}));
+</script>
 {% endblock %}

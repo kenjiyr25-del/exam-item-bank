@@ -1,18 +1,27 @@
-# Optional: one-click deploy on Render (Blueprint). Hostinger steps are in README.md.
+# Render Blueprint: Render reads this file when you choose New -> Blueprint.
+# Step-by-step guide: see "Deploy on Render" in README.md.
 services:
   - type: web
     name: exam-item-bank
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2
+    # One worker (SQLite works best with a single process), a few threads for concurrent requests.
+    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
       - key: SECRET_KEY
-        generateValue: true
+        generateValue: true   # Render creates a long random value for you
       - key: APP_PASSWORD
-        sync: false
-      - key: DATABASE_PATH
-        value: /opt/render/project/src/data/itembank.db
+        sync: false           # Render asks you to type this when you create the Blueprint
+      - key: SEED_SAMPLE
+        value: "1"            # free plan storage is wiped on restart, so reload the 40 sample questions
+    # --- Optional: keep data between restarts (needs a paid plan, e.g. Starter) ---
+    # 1. Change "plan: free" above to "plan: starter".
+    # 2. Uncomment the lines below.
+    # disk:
+    #   name: itembank-data
+    #   mountPath: /opt/render/project/src/data
+    #   sizeGB: 1

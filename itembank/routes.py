@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import io
+from datetime import date
 
 from flask import (
     Blueprint, Response, abort, current_app, flash, redirect, render_template,
@@ -58,8 +59,33 @@ def health():
 
 @bp.app_context_processor
 def inject_globals():
+    nav_counts = None
+    if request.endpoint not in (None, "main.login", "static"):
+        conn = db.get_db()
+        nav_counts = {
+            "questions": conn.execute("SELECT COUNT(*) FROM questions WHERE archived=0").fetchone()[0],
+            "tos": conn.execute("SELECT COUNT(*) FROM tos").fetchone()[0],
+            "tests": conn.execute("SELECT COUNT(*) FROM tests").fetchone()[0],
+        }
     return {"DIFFICULTIES": DIFFICULTIES, "QUESTION_TYPES": QUESTION_TYPES,
-            "login_enabled": bool(current_app.config.get("APP_PASSWORD"))}
+            "login_enabled": bool(current_app.config.get("APP_PASSWORD")),
+            "nav_counts": nav_counts, "today": date.today()}
+
+
+def tos_readiness(tos, matrix) -> dict:
+    """How many of the items a TOS asks for the bank can supply right now."""
+    available = 0
+    short_rules = []
+    for r in tos.rules:
+        row = matrix.get(r.topic, {})
+        have = sum(row.values()) if r.difficulty == "any" else row.get(r.difficulty, 0)
+        available += min(have, r.count)
+        if have < r.count:
+            short_rules.append(r)
+    total = tos.total_items or 0
+    return {"tos": tos, "available": available, "total": total,
+            "percent": int(available * 100 / total) if total else 0,
+            "ready": not short_rules, "short_rules": short_rules}
 
 
 # ------------------------------------------------------------------ dashboard
@@ -72,11 +98,16 @@ def dashboard():
     totals = {d: sum(row.get(d, 0) for row in matrix.values()) for d in DIFFICULTIES}
     never_used = [q for q in questions if q.times_used == 0]
     most_used = sorted(questions, key=lambda q: q.times_used, reverse=True)[:5]
+    all_tests = db.list_tests(conn)
+    readiness = [tos_readiness(t, matrix) for t in db.list_tos(conn)]
+    next_ready = next((r for r in readiness if r["ready"]), None)
     return render_template(
         "dashboard.html",
         matrix=matrix, totals=totals, total=len(questions),
         never_used=len(never_used), most_used=[q for q in most_used if q.times_used],
-        tests=db.list_tests(conn)[:5], tos_count=len(db.list_tos(conn)),
+        tests=all_tests[:3], test_count=len(all_tests),
+        printed_sets=sum(t["num_sets"] for t in all_tests),
+        tos_count=len(readiness), readiness=readiness, next_ready=next_ready,
     )
 
 
@@ -212,7 +243,10 @@ def _tos_from_form(form, tos_id=None) -> TableOfSpecifications:
 @bp.route("/tos")
 def tos_list():
     conn = db.get_db()
-    return render_template("tos_list.html", items=db.list_tos(conn), matrix=db.bank_matrix(conn))
+    matrix = db.bank_matrix(conn)
+    items = db.list_tos(conn)
+    return render_template("tos_list.html", items=items, matrix=matrix,
+                           readiness={t.id: tos_readiness(t, matrix) for t in items})
 
 
 @bp.route("/tos/new", methods=["GET", "POST"])
@@ -287,7 +321,7 @@ def generate():
             flash(warning, "warn")
         flash(f"Generated {len(test.sets)} set(s). Seed {test.seed} can reproduce this test.", "ok")
         return redirect(url_for("main.test_view", test_id=test.id))
-    return render_template("generate.html", all_tos=all_tos, matrix=db.bank_matrix(conn),
+    return render_template("generate.html", all_tos=all_tos,
                            selected=request.args.get("tos_id", type=int))
 
 
