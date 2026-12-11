@@ -7,7 +7,9 @@
 <div class="actions">
   <a class="btn" href="{{ url_for('main.test_print', test_id=test.id, mode='exam') }}" target="_blank">Print all sets</a>
   <a class="btn secondary" href="{{ url_for('main.test_print', test_id=test.id, mode='key') }}" target="_blank">Print answer keys</a>
+  <a class="btn secondary" href="{{ url_for('main.answer_sheets', test_id=test.id) }}" target="_blank">Print answer sheets</a>
   <a class="btn secondary" href="{{ url_for('main.test_download', test_id=test.id) }}">Download .txt</a>
+  <a class="btn secondary" href="{{ url_for('main.scan') }}">Scan papers</a>
   <form class="inline" method="post" action="{{ url_for('main.test_delete', test_id=test.id) }}" onsubmit="return confirm('Delete this test from history? Usage counts will drop.')"><button class="danger">Delete</button></form>
 </div>
 {% if overlap %}
@@ -15,14 +17,28 @@
   {% for pair, n in overlap.items() %}Set {{ pair[0] }} &amp; {{ pair[1] }}: {{ n }} shared{{ ', ' if not loop.last }}{% endfor %}
 </span></div>
 {% endif %}
+<div class="sh" id="results"><h2 style="margin:0">Results{% if results %} <span class="muted" style="font-weight:500">· {{ results|length }} saved{% set avg = (results|sum(attribute='percent') / results|length)|round|int %} · average {{ avg }}%</span>{% endif %}</h2>
+  <span class="page-actions">{% if results %}<a class="btn small secondary" href="{{ url_for('main.results_csv', test_id=test.id) }}">{{ icon('download', 16, 2) }}Export CSV</a>{% endif %}<a class="btn small" href="{{ url_for('main.scan') }}">{{ icon('scan', 16, 2) }}Scan answer sheets</a></span></div>
+{% if results %}
+<div class="table-card"><table>
+  <tr><th>Student</th><th>Set</th><th class="num">Score</th><th class="num">%</th><th>From</th><th>Saved</th><th></th></tr>
+  {% for r in results %}
+  <tr><td>{{ r.student or '—' }}</td><td>{{ r.set_label }}</td><td class="num">{{ r.score }} / {{ r.total }}</td><td class="num">{{ r.percent }}</td><td class="muted">{{ r.source }}</td><td class="muted">{{ r.created_at }}</td>
+    <td class="num"><form class="inline" method="post" action="{{ url_for('main.result_delete', result_id=r.id) }}" onsubmit="return confirm('Delete this result?')"><button class="small danger">Delete</button></form></td></tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<div class="empty" style="margin-bottom:18px"><b>No results yet</b>Print the answer sheets, then scan the filled sheets with a webcam or phone.</div>
+{% endif %}
 <div class="grid">
 {% for s in test.sets %}
   <div class="card">
     <div class="set-head">
-      <div class="who"><span class="set-label">{{ s.label }}</span><div><h3>Set {{ s.label }}</h3><span class="muted" style="font-size:12.5px">{{ s.items|length }} items</span></div></div>
+      <div class="who"><span class="set-label">{{ s.label }}</span><div><h3>Set {{ s.label }}</h3><span class="muted" style="font-size:12.5px">{{ s.items|length }} items · <a class="mono" href="{{ url_for('main.paper_view', code=paper_code(test.id, s.label)) }}" title="Paper code printed on this set">{{ paper_code(test.id, s.label) }}</a></span></div></div>
       <span class="page-actions">
         <a class="btn small" target="_blank" href="{{ url_for('main.test_print', test_id=test.id, set=s.label, mode='exam') }}">Print</a>
         <a class="btn small secondary" target="_blank" href="{{ url_for('main.test_print', test_id=test.id, set=s.label, mode='key') }}">Key</a>
+        <a class="btn small secondary" target="_blank" href="{{ url_for('main.answer_sheets', test_id=test.id, set=s.label) }}">Sheet</a>
         <a class="btn small secondary" href="{{ url_for('main.test_download', test_id=test.id, set=s.label) }}">.txt</a>
       </span>
     </div>

@@ -8,7 +8,7 @@
 tests from a Table of Specifications (TOS), produces several randomized sets (Set A, B, C...) with
 answer keys, tracks how often each question was used, and exports printable exams.
 
-Stack: Python 3.10+, Flask, SQLite, pytest, gunicorn. Deploy targets: **Render** (free, `render.yaml` Blueprint) or **Railway** (Pro plan, with a Volume so data is kept).
+Stack: Python 3.10+, Flask, SQLite, OpenCV (answer sheet reading), pytest, gunicorn. Deploy targets: **Render** (free, `render.yaml` Blueprint) or **Railway** (Pro plan, with a Volume so data is kept).
 
 ---
 
@@ -24,7 +24,14 @@ Stack: Python 3.10+, Flask, SQLite, pytest, gunicorn. Deploy targets: **Render**
 | Export to printable format | Print-ready page per set + answer key (use "Save as PDF"), and `.txt` download |
 | Reproducible tests | Every test stores its random seed. Same seed + same bank = same test |
 | Program chair view | **Dashboard**: coverage matrix by topic/difficulty, most-used items, never-used items, recent tests |
+| Barcode + QR code on every printed set | Top of each printed exam: a Code 128 barcode, the paper code (for example `IB-12-A-P1`) and a QR code |
+| Test paper scanner (webcam or phone camera) | **Scan paper** page: point the camera at a printed exam and it opens that test's set, answer key or reprint |
+| Bubble answer sheets graded by camera | **Print answer sheets** on a test's page. Scanning a filled sheet finds it, straightens it, reads the shaded circles with OpenCV and scores it against that set's key |
+| Review, fix and save scores | After a sheet is read: misreads are flagged, the teacher can tap a correction, type write-in answers, add the student's name and save |
+| Results per test | Saved scores on the test page (average, delete), **Export CSV** with every answer |
+| Quick check without a sheet | On any paper page: tap the student's answers and the app scores them |
 | Optional password | Set `APP_PASSWORD` so answer keys are not public |
+| Assistant chatbot (offline) | **Ask** button (bottom right of every page): answers questions about the bank, explains features and drafts new questions. Runs entirely on the server with no internet or API key |
 
 ## Required Python concepts (where to find them)
 
@@ -61,17 +68,122 @@ exam-item-bank/
 │   ├── generator.py     # TestGenerator (random), feasibility check, overlap report
 │   ├── db.py            # SQLite schema and queries
 │   ├── fileio.py        # CSV/JSON import/export, printable .txt export
+│   ├── paper.py         # paper codes, barcode/QR drawing, quick-check scoring
+│   ├── omr.py           # bubble answer sheet layout + OpenCV reader
+│   ├── assistant.py     # offline chatbot: bank answers, how-to help, question drafts
+│   ├── starter_questions.py  # built-in starter questions the chatbot drafts from
 │   ├── routes.py        # Flask pages
 │   ├── templates/       # HTML (Jinja2)
-│   └── static/style.css
+│   └── static/          # style.css, fonts/, vendor/ (barcode reader for the scanner)
 ├── sample_data/sample_questions.csv   # 40 Python questions, loaded on first run
-├── tests/               # pytest (48 tests)
+├── tests/               # pytest (107 tests)
 ├── wsgi.py              # gunicorn entry point
 ├── render.yaml          # Render Blueprint (deployment settings)
 ├── .python-version      # Python version for Render and Railway
 ├── .env.example         # list of environment variables
 └── requirements.txt
 ```
+
+## Scanning printed papers
+
+Every printed set now carries three things at the top of the page:
+
+- a **Code 128 barcode** (the striped kind),
+- the **paper code** in plain text, for example `IB-12-A-P1` (test 12, Set A, `P1` is a check value
+  so a wrong or unrelated barcode is rejected),
+- a **QR code** that holds a link to that paper (`https://your-site/s/IB-12-A-P1`).
+
+**To scan:** open **Scan paper** in the sidebar, press **Start camera**, allow camera access, and hold
+the top of the paper in front of the camera (15–30 cm away). Either code works. When it is read the
+frame turns green, the phone vibrates, and the app opens what you picked under *After a scan, open*:
+
+| Choice | Opens |
+|---|---|
+| Paper summary (default) | The set's details, buttons for its answer key and a reprint, and the **quick check** |
+| Answer key | The printable answer key for just that set |
+| Printable exam | The same set again, ready to reprint |
+| Test page | The whole test with all its sets |
+
+Untick *Open it automatically* to stay on the scanner and scan paper after paper. On a phone the
+back camera is used; if the device has several cameras, a menu lets you switch.
+
+**Other ways in:** *Scan from a photo* reads a picture you take or choose (works even where live
+camera access is blocked), you can type the paper code, or you can point the phone's normal camera
+app at the QR code, which opens the paper page directly (log in first if `APP_PASSWORD` is set).
+
+**Quick check:** on the paper page, tap each answer the student wrote (letters for multiple choice,
+T/F, or type short answers) and press **Check answers**. The app shows the score and, for each wrong
+item, the correct answer. Nothing is saved; press *Clear for next student* for the next paper.
+
+**Camera access needs HTTPS.** Browsers only allow the camera on `https://` sites or on
+`localhost`. Render and Railway give you HTTPS automatically. If you open the app from a phone using
+your laptop's local IP (`http://192.168...`), live scanning is blocked; use *Scan from a photo* there.
+
+How it works: the barcode and QR code are drawn on the server as SVG by `segno` (QR) and
+`python-barcode` (Code 128). The scanner page reads the camera with the browser's `getUserMedia`
+and decodes frames at full resolution with ZXing compiled to WebAssembly
+(`barcode-detector` + `zxing-wasm`, both MIT). Those two files are kept in `static/vendor/` so the
+scanner does not depend on a CDN. The server only receives the code text (`/scan/resolve`), never
+camera images.
+
+## Grading bubble answer sheets
+
+The camera can also **read the students' answers**, using a separate bubble answer sheet.
+
+1. On a test's page press **Print answer sheets** (or **Sheet** next to one set). Each set gets its own
+   sheet: four black corner squares, the set's barcode and QR code, and one row per item with circles
+   A–D (up to F) or T/F. Short-answer items, and multiple choice with more than 6 choices, get a
+   write-in line instead. Print at 100% scale ("Actual size"); one sheet holds up to 72 items.
+2. Students shade one circle per item with a dark pencil or pen.
+3. Open **Scan paper**, keep **Grade a bubble answer sheet** selected and press **Start camera**. Hold
+   the sheet flat with all four corner squares in view (or press **Scan from a photo** and take a
+   picture with the phone). When the code is seen, the app sends one sharp frame to the server; if the
+   code is too small for the browser to read, it still tries every few seconds, and **Read sheet now**
+   forces a try.
+4. The review page opens with the score, the wrong items, and a picture of the straightened sheet with
+   the read answers circled (green = correct, red = wrong, blue = the right answer). Rows where two
+   circles were shaded, or the mark was too light, are marked **check**. Tap a correction if needed,
+   type any write-in answers and the student's name, and press **Save result**.
+5. Saved results appear on the test page with the class average. **Export CSV** downloads them.
+
+How the reader works (`omr.py`, OpenCV): find the four solid corner squares (adaptive threshold,
+contours that are filled squares), warp the photo so the sheet becomes a flat rectangle (perspective
+transform), turn it 180° if it was upside down, read the QR code in the header to confirm the test and
+set, then measure how dark the inside of every circle is after evening out the lighting. The darkest
+circle in a row wins if it is clearly darker than paper and than the next circle. The sheet layout and
+the reader use the same millimetre numbers, so they always line up. The straightened picture of each
+read is kept for two days for the review page; nothing else from the camera is stored.
+
+Tips for good reads: even light without strong shadows, the sheet flat (not curled), all four corners
+in view, and the corner squares not written on. A phone at 1080p reads a full sheet easily; a 720p
+laptop webcam works when the sheet fills most of the picture.
+
+## Assistant chatbot (offline)
+
+Every page has an **Ask** button in the bottom-right corner. It opens a chat panel. The assistant
+is rule-based and runs inside the app: no internet, no API key and no outside service, so it works
+the same in class, in the panel demo and on Render.
+
+What you can ask:
+
+- **about the bank** (answers come straight from the database): "How many questions are in the
+  bank?", "How many hard questions on Functions?", "Which topics do we have?", "Is my TOS ready?",
+  "How many questions were never used?", "How many tests were generated?"
+- **how to use the app**: "How do I grade bubble sheets?", "How does the scanner work?",
+  "How do I import a CSV?", "How do I make a test?", "What is a table of specifications?"
+- **to draft questions**: "Draft 2 medium questions on Functions", "Write a true/false question
+  about loops", "Give me 3 questions on File I/O".
+
+How drafting works: the app has a library of about 40 starter questions (`starter_questions.py`)
+for the six sample topics (Data Types, Control Flow, Lists and Dictionaries, Functions, Classes and
+Objects, File I/O). The assistant picks ones that match the topic, difficulty and type you asked
+for and are **not already in your bank**. For any other topic (for example "Networking") it gives a
+**fill-in template** with the parts to replace in [brackets]. Each draft is a card with
+**Review & save**, which opens the normal *Add question* form already filled in. Nothing is added to
+the bank until you press Save.
+
+The chat endpoint (`POST /assistant/chat`) is behind the `APP_PASSWORD` login like every other page
+and only accepts JSON. The chat log lives in the browser tab and is not saved in the database.
 
 ## Run locally
 
@@ -303,7 +415,7 @@ service with mount path `/data` and that `DATABASE_PATH` is `/data/itembank.db`.
 
 ## Testing
 
-48 pytest tests cover:
+107 pytest tests cover:
 
 - **models**: validation of questions and TOS rules, answer letter after shuffling
 - **generator**: TOS followed exactly, same seed gives same test, sets don't overlap when the bank
@@ -312,10 +424,28 @@ service with mount path `/data` and that `DATABASE_PATH` is `/data/itembank.db`.
 - **file I/O**: CSV and JSON round trips, bad-row reporting, `.txt` export, safe filenames
 - **web app**: every page loads, add/edit/import/export, full generate → print → download → history
   flow, archive instead of delete for used items, password gate, Railway Volume path detection
+- **paper codes and scanner**: code round trip and check characters, links from the QR accepted,
+  foreign barcodes rejected, barcode and QR on every printed set, `https://` QR link behind Render's
+  proxy, scanner lookup JSON and error cases, open-key/exam shortcuts, quick-check scoring, password
+  gate on scanner pages. One test decodes the generated barcode and QR with a real ZXing reader; it
+  runs when `pip install zxing-cpp pillow` is installed and is skipped otherwise.
+- **answer sheets (OMR)**: sheet layout stays inside the corner squares, T/F and write-in rows,
+  reading a tilted, noisy, unevenly lit photo (also upside down) with every answer correct, blank
+  and double-shaded rows flagged, non-sheets rejected, the full upload → review → fix → save → CSV
+  flow, using the typed code when the QR can't be read, and manual saving without a sheet.
+- **assistant chatbot**: answers for counts per topic and difficulty, topics, TOS readiness, tests
+  and how-to questions; drafting by topic, difficulty, type and count, skipping questions already
+  in the bank, templates for unknown topics, every starter question passing validation; the JSON
+  endpoint and password gate; the widget on every page; and the Add question form prefilled from
+  a draft.
 
 ## Notes and limits
 
 - One shared password (`APP_PASSWORD`) protects the app; there are no per-user accounts.
 - SQLite fits a department-sized bank (thousands of questions). Keep one gunicorn worker (`--workers 1`), as both deploy guides do.
-- On Render's free plan, data resets on every restart (see "About saving data on Render's free plan").
+- On Render's free plan, data (including saved results) resets on every restart (see "About saving data on Render's free plan").
 - For PDFs, open the printable page and choose **Save as PDF** in the print dialog.
+- The camera reads shaded circles on the bubble answer sheet only, not answers written on the test
+  paper or handwriting. Write-in items are typed in on the review page.
+- Keep the codes and corner squares clean and print at 100% scale.
+- Results are tied to a test: deleting a test from history deletes its saved results too.

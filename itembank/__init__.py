@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import db
 
@@ -24,6 +25,9 @@ def data_dir() -> str:
 
 def create_app(config: dict | None = None) -> Flask:
     app = Flask(__name__)
+    # Render and Railway sit behind an HTTPS proxy. Trusting its X-Forwarded-* headers
+    # makes full links (like the one in each paper's QR code) start with https://.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
     base = data_dir()
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY") or "dev-change-me",
@@ -33,7 +37,7 @@ def create_app(config: dict | None = None) -> Flask:
         APP_PASSWORD=os.environ.get("APP_PASSWORD", ""),
         # Load the sample questions the first time the database is created.
         SEED_SAMPLE=os.environ.get("SEED_SAMPLE", "1") == "1",
-        MAX_CONTENT_LENGTH=2 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=12 * 1024 * 1024,  # answer-sheet photos from phones
     )
     if config:
         app.config.update(config)

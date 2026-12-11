@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} · Exam Item Bank{% endblock %}
+{% block eyebrow %}{% if scan %}Answer sheet read by camera{% else %}Scanned paper{% endif %} · <span class="mono">{{ code }}</span>{% endblock %}
+{% block heading %}{{ test.title }}{% endblock %}
+{% block content %}
+<div class="meta-chips">{% if test.course %}<span class="pill accent">{{ test.course }}</span>{% endif %}<span class="pill muted">Set {{ s.label }}</span><span class="pill muted">{{ s.items|length }} items</span><span class="pill muted">Seed {{ test.seed }}</span><span class="pill muted">{{ test.created_at }}</span></div>
+<div class="actions">
+  <a class="btn" href="{{ url_for('main.scan') }}">{{ icon('scan', 18, 2) }}Scan next sheet</a>
+  <a class="btn secondary" href="{{ url_for('main.answer_sheets', test_id=test.id, set=s.label) }}" target="_blank">{{ icon('print', 18, 2) }}Answer sheets (Set {{ s.label }})</a>
+  <a class="btn secondary" href="{{ url_for('main.test_print', test_id=test.id, set=s.label, mode='key') }}" target="_blank">{{ icon('key', 18, 2) }}Answer key</a>
+  <a class="btn secondary" href="{{ url_for('main.test_print', test_id=test.id, set=s.label, mode='exam') }}" target="_blank">Reprint Set {{ s.label }}</a>
+  <a class="btn secondary" href="{{ url_for('main.test_view', test_id=test.id) }}">Test page</a>
+</div>
+
+{% set review = flags.values()|select('in', ['multiple', 'unsure'])|list %}
+{% set todo = [] %}{% for it in s.items %}{% if it.question.qtype not in ('mcq', 'tf') and not responses.get(it.number) %}{% set _ = todo.append(it.number) %}{% endif %}{% endfor %}
+{% if graded %}
+<div class="score-card {{ 'good' if graded.percent >= 75 else 'low' }}">
+  <div><small>{% if scan %}Read from the answer sheet{% else %}{{ student or 'Student' }}{% endif %} · Set {{ s.label }}</small><b>{{ graded.score }} / {{ graded.total }}</b>
+    <span>{{ graded.percent }}% · {{ graded.answered }} answered{% set wrong = graded.rows|rejectattr('ok')|map(attribute='number')|reject('in', todo)|list %}{% if wrong %} · wrong: {{ wrong|join(', ') }}{% endif %}{% if todo %} · write-in to type: {{ todo|join(', ') }}{% endif %}</span></div>
+  <div class="score-ring" style="--p:{{ graded.percent }}"><span>{{ graded.percent }}%</span></div>
+</div>
+{% endif %}
+{% if scan %}
+<div class="flash {{ 'warn' if review else 'ok' }}"><span>
+  {% if review %}Please look at item{{ 's' if review|length > 1 }} marked <b>check</b> (two circles shaded, or a light mark). {% endif %}
+  Fix anything the camera misread by tapping the right letter, type any write-in answers, then press <b>Save result</b>.
+</span></div>
+{% endif %}
+
+<div class="{{ 'review-grid' if scan }}">
+<form method="post" class="card" id="checker">
+  {% if scan %}<input type="hidden" name="scan" value="{{ scan.id }}">{% endif %}
+  <div class="tos-head" style="margin-bottom:6px">
+    <div><h2 style="margin:0">{% if scan %}Check and save{% else %}Quick check{% endif %}</h2><p class="hint" style="margin:2px 0 0">{% if scan %}Answers below were read from the sheet.{% else %}Tap the student's answers from the paper, or scan a bubble answer sheet.{% endif %} Scored against Set {{ s.label }}'s key.</p></div>
+    <div style="min-width:220px"><label for="student" style="margin-top:0">Student</label><input type="text" id="student" name="student" value="{{ student }}" placeholder="Name or ID" {{ 'autofocus' if scan }}></div>
+  </div>
+  {% set rows = graded.rows if graded else none %}
+  <div class="qc-grid">
+  {% for it in s.items %}
+    {% set given = responses.get(it.number, '') %}
+    {% set r = rows[loop.index0] if rows else none %}
+    {% set flag = flags.get(it.number) %}
+    {% set pending = it.number in todo %}
+    <div class="qc {{ 'todo' if pending and r else ('ok' if r and r.ok else ('bad' if r else '')) }} {{ 'flag' if flag in ('multiple', 'unsure') }}">
+      <span class="qn">{{ it.number }}</span>
+      {% if it.question.qtype == 'mcq' %}
+        <div class="pills">{% for letter, c in it.lettered_choices() %}<label title="{{ c }}"><input type="radio" name="a{{ it.number }}" value="{{ letter }}" {{ 'checked' if given == letter }}><span>{{ letter }}</span></label>{% endfor %}</div>
+      {% elif it.question.qtype == 'tf' %}
+        <div class="pills">{% for v, lab in [('True', 'T'), ('False', 'F')] %}<label><input type="radio" name="a{{ it.number }}" value="{{ v }}" {{ 'checked' if given == v }}><span>{{ lab }}</span></label>{% endfor %}</div>
+      {% else %}
+        <input type="text" name="a{{ it.number }}" value="{{ given }}" placeholder="Write-in answer" aria-label="Answer to item {{ it.number }}">
+      {% endif %}
+      {% if flag in ('multiple', 'unsure') %}<span class="flag-tag">check</span>{% endif %}
+      {% if r and not pending %}<span class="qr-mark">{% if r.ok %}{{ icon('check', 16, 2.4) }}{% else %}<em>{{ r.expected }}</em>{% endif %}</span>{% endif %}
+    </div>
+  {% endfor %}
+  </div>
+  <div class="form-foot">
+    <button type="submit" name="action" value="save">{{ icon('check', 18, 2.2) }}Save result</button>
+    <button type="submit" name="action" value="check" class="secondary">Re-check score</button>
+    {% if graded or scan %}<a class="btn secondary" href="{{ url_for('main.paper_view', code=code) }}">Clear</a>{% endif %}
+  </div>
+</form>
+{% if scan %}
+<aside class="card scan-shot">
+  <h2 style="margin-top:0">What the camera read</h2>
+  <a href="{{ url_for('main.scan_image', scan_id=scan.id) }}" target="_blank"><img src="{{ url_for('main.scan_image', scan_id=scan.id) }}" alt="Flattened answer sheet with the read answers marked"></a>
+  <div class="legend"><span><i style="border-color:#28A03C"></i>shaded, correct</span><span><i style="border-color:#D2323C"></i>shaded, wrong</span><span><i style="border-color:#2878C8"></i>right answer</span><span><i class="sq"></i>check this row</span></div>
+</aside>
+{% endif %}
+</div>
+
+{% if results %}
+<div class="sh"><h2 style="margin:0">Saved for Set {{ s.label }}</h2><a class="lnk" href="{{ url_for('main.test_view', test_id=test.id) }}#results">All results</a></div>
+<div class="table-card"><table>
+  <tr><th>Student</th><th class="num">Score</th><th class="num">%</th><th>From</th><th>Saved</th></tr>
+  {% for r in results %}<tr><td>{{ r.student or '—' }}</td><td class="num">{{ r.score }} / {{ r.total }}</td><td class="num">{{ r.percent }}</td><td class="muted">{{ r.source }}</td><td class="muted">{{ r.created_at }}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+{% endblock %}

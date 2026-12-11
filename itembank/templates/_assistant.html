@@ -1,0 +1,107 @@
+{# Assistant chat widget, included on every page that extends base.html.
+   Talks to POST /assistant/chat, which answers offline from the database. #}
+<div class="chatbot" id="chatbot" data-url="{{ url_for('main.assistant_chat') }}" data-new="{{ url_for('main.question_new') }}">
+  <section class="chat-panel" id="chat-panel" role="dialog" aria-label="Item bank assistant" hidden>
+    <header>
+      <span class="chat-avatar" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M18.5 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></span>
+      <div><b>Assistant</b><small class="chat-mode">Offline · no internet needed</small></div>
+      <button type="button" class="chat-close" id="chat-close" aria-label="Close assistant">&times;</button>
+    </header>
+    <div class="chat-log" id="chat-log" aria-live="polite">
+      <div class="msg bot">Hi! Ask me about your item bank, how to use a feature, or ask me to draft a question.</div>
+    </div>
+    <div class="chat-chips" id="chat-chips">
+      <button type="button">How many questions per topic?</button>
+      <button type="button">Is my TOS ready?</button>
+      <button type="button">How do I grade bubble sheets?</button>
+      <button type="button">Draft 2 medium questions on Functions</button>
+    </div>
+    <form class="chat-input" id="chat-form" autocomplete="off">
+      <input type="text" id="chat-text" maxlength="2000" placeholder="Ask the assistant…" aria-label="Message">
+      <button type="submit" aria-label="Send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+    </form>
+  </section>
+  <button type="button" class="chat-fab" id="chat-fab" aria-controls="chat-panel" aria-expanded="false" title="Assistant">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></svg>
+    <span>Ask</span>
+  </button>
+</div>
+<script>
+(function(){
+  const root=document.getElementById('chatbot'), panel=document.getElementById('chat-panel'),
+        fab=document.getElementById('chat-fab'), log=document.getElementById('chat-log'),
+        form=document.getElementById('chat-form'), input=document.getElementById('chat-text'),
+        chips=document.getElementById('chat-chips');
+  const KEY='itembank-chat';
+  let history=[];
+  try{history=JSON.parse(sessionStorage.getItem(KEY)||'[]');}catch(e){history=[];}
+
+  function esc(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+  // Tiny, safe formatter: escape first, then **bold**, *italic*, "- " bullets, line breaks.
+  function fmt(text){
+    const lines=esc(text).split('\n'); let html='', inList=false;
+    for(const raw of lines){
+      let l=raw.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|\W)\*(\S[^*]*?)\*(?=\W|$)/g,'$1<i>$2</i>');
+      if(/^\s*[-•]\s+/.test(l)){ if(!inList){html+='<ul>';inList=true;} html+='<li>'+l.replace(/^\s*[-•]\s+/,'')+'</li>'; }
+      else { if(inList){html+='</ul>';inList=false;} html+= l.trim()? '<p>'+l+'</p>' : ''; }
+    }
+    return html+(inList?'</ul>':'');
+  }
+  function draftLink(d){
+    const p=new URLSearchParams({from:'assistant',topic:d.topic||'',difficulty:d.difficulty||'easy',qtype:d.qtype||'mcq',text:d.text||'',answer:d.answer||''});
+    (d.choices||[]).forEach(c=>p.append('choice',c));
+    return root.dataset.new+'?'+p.toString();
+  }
+  function draftCard(d){
+    const el=document.createElement('div'); el.className='draft';
+    if(d.template){ el.classList.add('is-template'); }
+    if(d.blank){ el.innerHTML='<a class="btn secondary" href="'+esc(draftLink(d))+'">Open the Add question form</a>'; return el; }
+    let h='<div class="draft-tags"><span class="pill accent">'+esc(d.topic)+'</span><span class="badge '+esc(d.difficulty)+'">'+esc(d.difficulty)+'</span><span class="pill muted">'+({mcq:'Multiple choice',tf:'True/False',short:'Short answer'}[d.qtype]||esc(d.qtype))+'</span>'+(d.template?'<span class="pill warm">Template</span>':'')+'</div>';
+    h+='<p class="draft-q">'+esc(d.text)+'</p>';
+    if(d.choices&&d.choices.length){ h+='<ol type="A">'+d.choices.map(c=>'<li'+(c===d.answer?' class="ans"':'')+'>'+esc(c)+'</li>').join('')+'</ol>'; }
+    else { h+='<p class="draft-a">Answer: <b>'+esc(d.answer)+'</b></p>'; }
+    h+='<a class="btn secondary" href="'+esc(draftLink(d))+'">Review &amp; save</a>';
+    el.innerHTML=h; return el;
+  }
+  function add(role,text,drafts){
+    const el=document.createElement('div'); el.className='msg '+(role==='user'?'me':'bot');
+    if(role==='user') el.textContent=text; else el.innerHTML=fmt(text);
+    log.appendChild(el);
+    (drafts||[]).forEach(d=>log.appendChild(draftCard(d)));
+    log.scrollTop=log.scrollHeight; return el;
+  }
+  function save(){ sessionStorage.setItem(KEY,JSON.stringify(history.slice(-30))); }
+  history.forEach(m=>add(m.role,m.text,m.drafts));
+  if(history.length) chips.hidden=true;
+
+  function toggle(open){
+    panel.hidden=!open; fab.setAttribute('aria-expanded',String(open)); root.classList.toggle('open',open);
+    if(open){ input.focus(); log.scrollTop=log.scrollHeight; }
+  }
+  fab.addEventListener('click',()=>toggle(panel.hidden));
+  document.getElementById('chat-close').addEventListener('click',()=>toggle(false));
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!panel.hidden) toggle(false); });
+
+  async function send(text){
+    text=text.trim(); if(!text) return;
+    chips.hidden=true; input.value='';
+    const past=history.map(m=>({role:m.role,text:m.text}));
+    add('user',text); history.push({role:'user',text}); save();
+    const wait=add('bot','…'); wait.classList.add('typing');
+    form.querySelector('button').disabled=true;
+    try{
+      const r=await fetch(root.dataset.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history:past})});
+      if(r.redirected||r.status===401||r.status===302){ throw new Error('Please log in again.'); }
+      const data=await r.json();
+      wait.remove();
+      if(!r.ok) throw new Error(data.error||'Request failed');
+      add('bot',data.reply,data.drafts);
+      history.push({role:'assistant',text:data.reply,drafts:data.drafts}); save();
+    }catch(err){
+      wait.remove(); add('bot','Sorry, something went wrong: '+err.message);
+    }finally{ form.querySelector('button').disabled=false; input.focus(); }
+  }
+  form.addEventListener('submit',e=>{e.preventDefault();send(input.value);});
+  chips.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>send(b.textContent)));
+})();
+</script>

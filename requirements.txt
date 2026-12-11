@@ -1,2 +1,7 @@
 Flask>=3.0,<4
 gunicorn>=22.0
+segno>=1.6,<2
+python-barcode>=0.15,<1
+# reading bubble answer sheets (no GUI parts, so it installs on Render/Railway)
+opencv-python-headless>=4.9
+numpy>=1.26

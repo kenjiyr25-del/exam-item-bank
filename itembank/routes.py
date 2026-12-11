@@ -6,11 +6,11 @@ import io
 from datetime import date
 
 from flask import (
-    Blueprint, Response, abort, current_app, flash, redirect, render_template,
+    Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template,
     request, send_file, session, url_for,
 )
 
-from . import db
+from . import assistant, db, omr, paper
 from .fileio import export_test_file, parse_csv, questions_to_csv
 from .generator import InsufficientItemsError, TestGenerator, overlap_report
 from .models import (
@@ -67,7 +67,7 @@ def inject_globals():
             "tos": conn.execute("SELECT COUNT(*) FROM tos").fetchone()[0],
             "tests": conn.execute("SELECT COUNT(*) FROM tests").fetchone()[0],
         }
-    return {"DIFFICULTIES": DIFFICULTIES, "QUESTION_TYPES": QUESTION_TYPES,
+    return {"DIFFICULTIES": DIFFICULTIES, "paper_code": paper.make_code, "QUESTION_TYPES": QUESTION_TYPES,
             "login_enabled": bool(current_app.config.get("APP_PASSWORD")),
             "nav_counts": nav_counts, "today": date.today()}
 
@@ -140,7 +140,13 @@ def questions():
 @bp.route("/questions/new", methods=["GET", "POST"])
 def question_new():
     conn = db.get_db()
-    q = Question(topic=request.args.get("topic", ""), difficulty="easy", text="", answer="")
+    # The assistant's draft cards link here with the drafted question in the query string.
+    args = request.args
+    qtype = args.get("qtype", "mcq") if args.get("qtype") in QUESTION_TYPES else "mcq"
+    q = Question(topic=args.get("topic", ""), qtype=qtype,
+                 difficulty=args.get("difficulty") if args.get("difficulty") in DIFFICULTIES else "easy",
+                 text=args.get("text", ""), answer=args.get("answer", ""),
+                 choices=args.getlist("choice") if qtype == "mcq" else [])
     if request.method == "POST":
         q = _question_from_form(request.form)
         try:
@@ -335,7 +341,8 @@ def tests():
 @bp.route("/tests/<int:test_id>")
 def test_view(test_id):
     test = db.get_test(db.get_db(), test_id) or abort(404)
-    return render_template("test_view.html", test=test, overlap=overlap_report(test))
+    return render_template("test_view.html", test=test, overlap=overlap_report(test),
+                           results=db.list_results(db.get_db(), test_id))
 
 
 @bp.route("/tests/<int:test_id>/print")
@@ -344,7 +351,35 @@ def test_print(test_id):
     label = request.args.get("set") or None
     mode = request.args.get("mode", "both")  # exam | key | both
     sets = [s for s in test.sets if not label or s.label == label]
-    return render_template("print.html", test=test, sets=sets, mode=mode)
+    codes = {}
+    for s in sets:
+        code = paper.make_code(test.id, s.label)
+        codes[s.label] = {
+            "code": code,
+            "barcode": paper.barcode_svg(code),
+            # The QR holds a full link so a phone's own camera app can open it too.
+            "qr": paper.qr_svg(url_for("main.paper_view", code=code, _external=True)),
+        }
+    return render_template("print.html", test=test, sets=sets, mode=mode, codes=codes)
+
+
+@bp.route("/tests/<int:test_id>/sheets")
+def answer_sheets(test_id):
+    """Printable bubble answer sheets (one page per set) that the camera can read."""
+    test = db.get_test(db.get_db(), test_id) or abort(404)
+    label = request.args.get("set") or None
+    sets = [s for s in test.sets if not label or s.label == label]
+    pages = []
+    for s in sets:
+        code = paper.make_code(test.id, s.label)
+        pages.append({
+            "set": s, "code": code, "rows": omr.sheet_rows(s),
+            "barcode": paper.barcode_svg(code),
+            # just the short code: a small QR (21×21) stays readable when the whole sheet is in view
+            "qr": paper.qr_svg(code),
+            "overflow": max(0, len(s.items) - omr.MAX_ITEMS),
+        })
+    return render_template("answer_sheet.html", test=test, pages=pages, L=omr)
 
 
 @bp.route("/tests/<int:test_id>/download.txt")
@@ -364,3 +399,181 @@ def test_delete(test_id):
     flash("Test deleted from history.", "ok")
     return redirect(url_for("main.tests"))
 
+
+
+# ------------------------------------------------------------------ scanner
+
+def _resolve(code_text):
+    """(PaperCode, test, set) for a scanned value, or (None, None, error message)."""
+    found = paper.parse_code(code_text)
+    if not found:
+        return None, None, "This is not an Item Bank paper code."
+    test = db.get_test(db.get_db(), found.test_id)
+    if not test:
+        return None, None, f"Test #{found.test_id} is not in the history (it may have been deleted)."
+    test_set = next((s for s in test.sets if s.label == found.set_label), None)
+    if not test_set:
+        return None, None, f"Test #{found.test_id} has no Set {found.set_label}."
+    return found, test, test_set
+
+
+@bp.route("/scan")
+def scan():
+    return render_template("scan.html")
+
+
+@bp.route("/scan/resolve")
+def scan_resolve():
+    """JSON lookup used by the camera scanner page."""
+    found, test, result = _resolve(request.args.get("code", ""))
+    if not found:
+        return {"ok": False, "error": result}, 404
+    code = found.code
+    return {
+        "ok": True, "code": code, "test_id": test.id, "set": result.label,
+        "title": test.title, "course": test.course, "items": len(result.items),
+        "urls": {
+            "paper": url_for("main.paper_view", code=code),
+            "test": url_for("main.test_view", test_id=test.id),
+            "exam": url_for("main.test_print", test_id=test.id, set=result.label, mode="exam"),
+            "key": url_for("main.test_print", test_id=test.id, set=result.label, mode="key"),
+        },
+    }
+
+
+@bp.route("/s/<code>", methods=["GET", "POST"])
+def paper_view(code):
+    """What a scanned paper opens: the set's summary, key links and the checker.
+
+    ``?scan=<id>`` pre-fills the checker with answers read from an answer sheet photo.
+    """
+    found, test, result = _resolve(code)
+    if not found:
+        flash(result, "error")
+        return redirect(url_for("main.scan"))
+    if found.code != code:
+        return redirect(url_for("main.paper_view", code=found.code, **request.args.to_dict()))
+    open_target = request.args.get("open")
+    if open_target in ("key", "exam"):
+        return redirect(url_for("main.test_print", test_id=test.id, set=result.label, mode=open_target))
+    if open_target == "test":
+        return redirect(url_for("main.test_view", test_id=test.id))
+    conn = db.get_db()
+    scan_id = request.values.get("scan", type=int)
+    scan_row = db.get_scan(conn, scan_id) if scan_id else None
+    if scan_row and (scan_row["test_id"], scan_row["set_label"]) != (test.id, result.label):
+        scan_row = None
+    responses, graded, flags = {}, None, {}
+    if request.method == "POST":
+        responses = {item.number: request.form.get(f"a{item.number}", "").strip() for item in result.items}
+        graded = paper.grade_set(result, responses)
+        if request.form.get("action") == "save":
+            student = request.form.get("student", "").strip()
+            db.save_result(conn, test.id, result.label, student, responses, graded["score"],
+                           graded["total"], "camera" if scan_row else "manual")
+            flash(f"Saved {student or 'result'}: {graded['score']} / {graded['total']} "
+                  f"({graded['percent']}%). Scan the next sheet.", "ok")
+            return redirect(url_for("main.paper_view", code=found.code))
+        if scan_row:
+            flags = scan_row["flags"]
+    elif scan_row:
+        responses = dict(scan_row["answers"])
+        flags = scan_row["flags"]
+        graded = paper.grade_set(result, responses)
+    return render_template("paper.html", test=test, s=result, code=found.code, graded=graded,
+                           responses=responses, flags=flags, scan=scan_row,
+                           student=request.form.get("student", ""),
+                           results=[r for r in db.list_results(conn, test.id) if r["set_label"] == result.label][:8])
+
+
+@bp.post("/omr/read")
+def omr_read():
+    """Read a photo of a bubble answer sheet and keep it for the teacher to check."""
+    upload = request.files.get("image")
+    if not upload:
+        return jsonify(ok=False, error="No picture was sent."), 400
+    try:
+        img = omr.load_image(upload.read())
+        warped = omr.flatten(img)
+    except omr.SheetError as exc:
+        return jsonify(ok=False, error=str(exc), stage="sheet"), 422
+    qr_text = omr.read_qr(warped)
+    found = paper.parse_code(qr_text) or paper.parse_code(request.form.get("code"))
+    if not found:
+        return jsonify(ok=False, stage="code",
+                       error="Found the sheet but could not read its QR code. Keep the QR code clean and in focus."), 422
+    found, test, result = _resolve(found.code)
+    if not found:
+        return jsonify(ok=False, error=result, stage="code"), 404
+    answers, flags, _ = omr.read_bubbles(warped, omr.sheet_rows(result))
+    reading = omr.Reading(answers, flags, {}, qr_text, warped)
+    scan_id = db.save_scan(db.get_db(), test.id, result.label, answers, flags,
+                           omr.annotate(reading, result))
+    graded = paper.grade_set(result, answers)
+    return jsonify(
+        ok=True, code=found.code, scan_id=scan_id, title=test.title, set=result.label,
+        score=graded["score"], total=graded["total"], read=len(answers),
+        check=sorted(n for n, f in flags.items() if f in ("multiple", "unsure")),
+        blank=sorted(n for n, f in flags.items() if f == "blank"),
+        manual=[r.number for r in omr.sheet_rows(result) if r.kind == "write"],
+        url=url_for("main.paper_view", code=found.code, scan=scan_id),
+    )
+
+
+@bp.route("/scans/<int:scan_id>.jpg")
+def scan_image(scan_id):
+    row = db.get_scan(db.get_db(), scan_id) or abort(404)
+    if not row["image"]:
+        abort(404)
+    return Response(row["image"], mimetype="image/jpeg")
+
+
+@bp.route("/tests/<int:test_id>/results.csv")
+def results_csv(test_id):
+    import csv
+    test = db.get_test(db.get_db(), test_id) or abort(404)
+    results = list(reversed(db.list_results(db.get_db(), test_id)))
+    longest = max((len(s.items) for s in test.sets), default=0)
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["student", "set", "score", "total", "percent", "source", "saved_at"]
+                    + [f"item_{n}" for n in range(1, longest + 1)])
+    for r in results:
+        writer.writerow([r["student"], r["set_label"], r["score"], r["total"], r["percent"], r["source"],
+                         r["created_at"]] + [r["answers"].get(n, "") for n in range(1, longest + 1)])
+    name = f"results_test{test_id}.csv"
+    return Response(out.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@bp.post("/results/<int:result_id>/delete")
+def result_delete(result_id):
+    test_id = db.delete_result(db.get_db(), result_id)
+    flash("Result deleted.", "ok")
+    return redirect(url_for("main.test_view", test_id=test_id) if test_id else url_for("main.tests"))
+
+
+@bp.route("/scan/go")
+def scan_go():
+    """Typed code (works without JavaScript): open the paper page."""
+    found = paper.parse_code(request.args.get("code", ""))
+    if not found:
+        flash("That is not a valid paper code. Check the letters under the barcode.", "error")
+        return redirect(url_for("main.scan"))
+    return redirect(url_for("main.paper_view", code=found.code))
+
+
+# ------------------------------------------------------------------ assistant (chatbot)
+
+@bp.post("/assistant/chat")
+def assistant_chat():
+    """Chat widget endpoint. JSON in: {message, history}. JSON out: {reply, drafts}.
+
+    Only accepts JSON bodies, so an ordinary cross-site form post cannot call it.
+    Answers come from the offline, rule-based helper in assistant.py.
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Send JSON: {\"message\": \"...\"}"}), 400
+    reply = assistant.answer(db.get_db(), str(data.get("message") or ""), data.get("history"))
+    return jsonify(reply.to_dict())

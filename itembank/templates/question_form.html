@@ -2,6 +2,7 @@
 {% block title %}{{ 'Edit question' if editing else 'Add question' }} · Exam Item Bank{% endblock %}
 {% block heading %}{% if editing %}Edit question <i>#{{ q.id }}</i>{% else %}Add a <i>question</i>{% endif %}{% endblock %}
 {% block content %}
+{% if request.args.get('from') == 'assistant' %}<div class="flash ok">Drafted by the assistant. Check the question, choices and answer, then press Save.</div>{% endif %}
 <form method="post" class="card">
   <div class="row">
     <div><label for="topic">Topic</label>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{{ test.title }} - answer sheets</title>
+<style>
+@page{margin:12mm}
+body{font:11pt/1.35 "Times New Roman",Georgia,serif;color:#000;margin:0;padding:24px;background:#fff}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:600;src:url({{ url_for('static', filename='fonts/plus-jakarta-sans-latin-600-normal.woff2') }}) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:700;src:url({{ url_for('static', filename='fonts/plus-jakarta-sans-latin-700-normal.woff2') }}) format("woff2")}
+.bar{font:600 13.5px "Plus Jakarta Sans",system-ui,sans-serif;background:#33195F;color:#D9CFF0;padding:12px 14px 12px 18px;border-radius:16px;margin:0 auto 24px;max-width:780px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.bar b{color:#fff}
+.bar button{font:700 13.5px "Plus Jakarta Sans",system-ui,sans-serif;padding:10px 18px;cursor:pointer;background:#F2A33A;color:#1B1A24;border:0;border-radius:12px;flex:none}
+.sheet{position:relative;width:{{ L.SHEET_W }}mm;height:{{ L.SHEET_H }}mm;margin:0 auto 30px;box-sizing:border-box}
+.sheet+.sheet{page-break-before:always;break-before:page}
+.mk{position:absolute;width:{{ L.MARK }}mm;height:{{ L.MARK }}mm;background:#000;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.abs{position:absolute}
+.title{left:12mm;top:9mm;width:118mm;font-size:14pt;font-weight:bold;line-height:1.15}
+.course{left:12mm;top:16.5mm;width:118mm;font-size:10.5pt}
+.line{left:12mm;width:118mm;font-size:10.5pt;display:flex;gap:2mm;align-items:flex-end}
+.line span.fill{flex:1;border-bottom:1px solid #000;height:4.5mm}
+.setbox{border:2px solid #000;padding:0 3mm;font-weight:bold;font-size:12pt}
+.bc{left:12mm;top:39mm;width:70mm}
+.bc svg{display:block;width:70mm;height:9mm}
+.code{font:500 9pt "Courier New",monospace;letter-spacing:.12em;margin-top:.8mm}
+.qr{left:{{ L.QR_BOX[0] }}mm;top:{{ L.QR_BOX[1] }}mm;width:{{ L.QR_BOX[2] }}mm;height:{{ L.QR_BOX[3] }}mm}
+.qr svg{display:block;width:100%;height:100%}
+.how{left:12mm;top:52mm;width:156mm;font-size:8.8pt;color:#222;display:flex;gap:4mm;align-items:center}
+.how .ex{display:inline-flex;gap:1.4mm;align-items:center}
+.how i{display:inline-block;width:3.6mm;height:3.6mm;border-radius:50%;border:.3mm solid #000;box-sizing:border-box}
+.how i.on{background:#000}
+.how i.x{background:linear-gradient(45deg,transparent 44%,#000 44% 56%,transparent 56%),linear-gradient(-45deg,transparent 44%,#000 44% 56%,transparent 56%)}
+.num{font:bold 9.5pt "Courier New",monospace;width:{{ L.NUM_W - 1 }}mm;text-align:right;line-height:{{ L.ROW_H }}mm;height:{{ L.ROW_H }}mm}
+.b{width:{{ L.BUBBLE_D }}mm;height:{{ L.BUBBLE_D }}mm;margin:-{{ L.BUBBLE_D / 2 }}mm 0 0 -{{ L.BUBBLE_D / 2 }}mm;border:.3mm solid #000;border-radius:50%;box-sizing:border-box;font:6.5pt/1 Arial,sans-serif;color:#9a9a9a;display:flex;align-items:center;justify-content:center}
+.write{height:{{ L.ROW_H }}mm;display:flex;align-items:flex-end;font-size:8pt;color:#444;gap:1.5mm;padding-bottom:1.2mm;box-sizing:border-box}
+.write span{display:inline-block;border-bottom:1px solid #000;width:38mm}
+.colsep{top:{{ L.GRID_TOP - 1 }}mm;height:{{ L.ROWS_PER_COL * L.ROW_H + 2 }}mm;border-left:.2mm dashed #bbb}
+.foot{left:12mm;bottom:1.5mm;width:156mm;text-align:center;font-size:8pt;color:#555}
+.over{left:12mm;top:{{ L.GRID_TOP + L.ROWS_PER_COL * L.ROW_H + 0.5 }}mm;font-size:8.5pt;color:#000}
+@media print{.bar{display:none}body{padding:0}.sheet{margin:0 auto}}
+</style></head>
+<body>
+<div class="bar"><span><b>Bubble answer sheets.</b> Print at 100% scale ("Actual size"), one copy per student. The camera reads them on the Scan paper page.</span><button onclick="window.print()">Print</button></div>
+{% for p in pages %}
+<div class="sheet">
+  {% for mx, my in L.MARKERS %}<div class="mk" style="left:{{ mx - L.MARK / 2 }}mm;top:{{ my - L.MARK / 2 }}mm"></div>{% endfor %}
+  <div class="abs title">{{ test.title }} · Answer sheet</div>
+  {% if test.course %}<div class="abs course">{{ test.course }}</div>{% endif %}
+  <div class="abs line" style="top:23mm">Name:<span class="fill"></span><span class="setbox">SET {{ p.set.label }}</span></div>
+  <div class="abs line" style="top:30.5mm">Section:<span class="fill" style="flex:.6"></span>Date:<span class="fill" style="flex:.4"></span></div>
+  <div class="abs bc">{{ p.barcode|safe }}<div class="code">{{ p.code }}</div></div>
+  <div class="abs qr">{{ p.qr|safe }}</div>
+  <div class="abs how"><span>Shade one circle fully with a dark pencil or pen.</span>
+    <span class="ex">Right: <i class="on"></i></span><span class="ex">Wrong: <i class="x"></i> <i style="background:radial-gradient(circle,#000 30%,transparent 32%)"></i></span>
+    <span>Do not write on the black squares or the codes.</span></div>
+  {% for x in L.COL_X[1:] %}<div class="abs colsep" style="left:{{ x - 2.5 }}mm"></div>{% endfor %}
+  {% for r in p.rows %}
+    <div class="abs num" style="left:{{ r.x }}mm;top:{{ r.y }}mm">{{ r.number }}</div>
+    {% if r.kind == 'bubbles' %}
+      {% for label in r.options %}{% set c = r.bubbles[loop.index0] %}<div class="abs b" style="left:{{ c[0] }}mm;top:{{ c[1] }}mm">{{ label }}</div>{% endfor %}
+    {% else %}
+      <div class="abs write" style="left:{{ r.x + L.NUM_W }}mm;top:{{ r.y }}mm"><span></span></div>
+    {% endif %}
+  {% endfor %}
+  {% if p.overflow %}<div class="abs over">Items {{ L.MAX_ITEMS + 1 }} to {{ p.set.items|length }}: write your answers on the test paper.</div>{% endif %}
+  <div class="abs foot">{{ p.code }} · Set {{ p.set.label }} · {{ p.set.items|length }} items</div>
+</div>
+{% endfor %}
+</body></html>

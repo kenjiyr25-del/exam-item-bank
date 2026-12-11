@@ -60,6 +60,31 @@ CREATE TABLE IF NOT EXISTS test_items (
     choice_order TEXT NOT NULL DEFAULT '[]'
 );
 
+-- answer sheets read by the camera, waiting for the teacher to check and save
+CREATE TABLE IF NOT EXISTS sheet_scans (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    test_id     INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
+    set_label   TEXT NOT NULL,
+    answers     TEXT NOT NULL DEFAULT '{}',
+    flags       TEXT NOT NULL DEFAULT '{}',
+    image       BLOB,
+    created_at  TEXT NOT NULL
+);
+
+-- saved scores, one row per student paper
+CREATE TABLE IF NOT EXISTS results (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    test_id     INTEGER NOT NULL REFERENCES tests(id) ON DELETE CASCADE,
+    set_label   TEXT NOT NULL,
+    student     TEXT NOT NULL DEFAULT '',
+    answers     TEXT NOT NULL DEFAULT '{}',
+    score       INTEGER NOT NULL,
+    total       INTEGER NOT NULL,
+    source      TEXT NOT NULL DEFAULT 'manual',
+    created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_results_test ON results(test_id);
 CREATE INDEX IF NOT EXISTS idx_items_question ON test_items(question_id);
 CREATE INDEX IF NOT EXISTS idx_items_test ON test_items(test_id);
 """
@@ -326,3 +351,57 @@ def recently_used_ids(conn, last_n_tests: int) -> set[int]:
         (last_n_tests,),
     )
     return {r["question_id"] for r in rows}
+
+
+# ---------------------------------------------------------------- sheet scans and results
+
+def save_scan(conn, test_id: int, set_label: str, answers: dict, flags: dict, image: bytes) -> int:
+    # keep only recent unsaved scans (they hold a picture each)
+    conn.execute("DELETE FROM sheet_scans WHERE created_at < datetime('now', 'localtime', '-2 days')")
+    cur = conn.execute(
+        "INSERT INTO sheet_scans (test_id, set_label, answers, flags, image, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (test_id, set_label, json.dumps({str(k): v for k, v in answers.items()}),
+         json.dumps({str(k): v for k, v in flags.items()}), image, now()),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_scan(conn, scan_id: int) -> dict | None:
+    row = conn.execute("SELECT * FROM sheet_scans WHERE id=?", (scan_id,)).fetchone()
+    if not row:
+        return None
+    data = dict(row)
+    data["answers"] = {int(k): v for k, v in json.loads(row["answers"]).items()}
+    data["flags"] = {int(k): v for k, v in json.loads(row["flags"]).items()}
+    return data
+
+
+def save_result(conn, test_id: int, set_label: str, student: str, answers: dict,
+                score: int, total: int, source: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO results (test_id, set_label, student, answers, score, total, source, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (test_id, set_label, student.strip(), json.dumps({str(k): v for k, v in answers.items()}),
+         score, total, source, now()),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def list_results(conn, test_id: int) -> list[dict]:
+    rows = conn.execute("SELECT * FROM results WHERE test_id=? ORDER BY id DESC", (test_id,))
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["answers"] = {int(k): v for k, v in json.loads(r["answers"]).items()}
+        d["percent"] = round(d["score"] * 100 / d["total"]) if d["total"] else 0
+        out.append(d)
+    return out
+
+
+def delete_result(conn, result_id: int) -> int | None:
+    row = conn.execute("SELECT test_id FROM results WHERE id=?", (result_id,)).fetchone()
+    conn.execute("DELETE FROM results WHERE id=?", (result_id,))
+    conn.commit()
+    return row["test_id"] if row else None

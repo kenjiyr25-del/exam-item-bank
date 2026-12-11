@@ -20,6 +20,7 @@
     <a href="{{ url_for('main.tos_list') }}" class="{{ 'active' if ep.startswith('main.tos') }}">{{ icon('tos') }}<span>Table of specs</span>{% if nav_counts %}<em>{{ nav_counts.tos }}</em>{% endif %}</a>
     <a href="{{ url_for('main.generate') }}" class="{{ 'active' if ep == 'main.generate' }}">{{ icon('gen') }}<span>Generate test</span></a>
     <a href="{{ url_for('main.tests') }}" class="{{ 'active' if ep.startswith('main.test') }}">{{ icon('hist') }}<span>Test history</span>{% if nav_counts %}<em>{{ nav_counts.tests }}</em>{% endif %}</a>
+    <a href="{{ url_for('main.scan') }}" class="{{ 'active' if ep in ('main.scan', 'main.paper_view') }}">{{ icon('scan') }}<span>Scan paper</span></a>
   </nav>
   <div class="promo">
     <svg class="ill" width="150" height="104" viewBox="0 0 150 104" aria-hidden="true">
@@ -58,5 +59,7 @@
 <script>
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();document.querySelector('.search input').focus();}});
 </script>
+{% include "_assistant.html" %}
+{% block scripts %}{% endblock %}
 </body>
 </html>

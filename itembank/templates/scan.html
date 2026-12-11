@@ -1,0 +1,325 @@
+{% extends "base.html" %}
+{% block title %}Scan paper · Exam Item Bank{% endblock %}
+{% block heading %}Scan a <i>test paper</i>{% endblock %}
+{% block content %}
+<div class="flash warn" id="insecure" hidden><span>The camera only works over <b>HTTPS</b> (or on <b>localhost</b>). On this address, use <b>Scan from a photo</b> or type the code instead.</span></div>
+<div class="scan-grid">
+  <section class="card scan-cam">
+    <div class="mode-seg" role="radiogroup" aria-label="What are you scanning?">
+      <label><input type="radio" name="mode" value="sheet" checked><span>Grade a bubble answer sheet</span></label>
+      <label><input type="radio" name="mode" value="code"><span>Just identify a paper</span></label>
+    </div>
+    <div class="viewport" id="viewport">
+      <video id="video" playsinline muted hidden></video>
+      <svg id="overlay" aria-hidden="true"></svg>
+      <div class="sheet-guide" id="guide" hidden><i></i><i></i><i></i><i></i></div>
+      <div class="viewport-idle" id="idle">
+        {{ icon('camera', 40, 1.5) }}
+        <b id="idle-title">Hold the whole answer sheet in view</b>
+        <small id="idle-text">All four black corner squares must show. Works with a laptop webcam or a phone camera.</small>
+      </div>
+    </div>
+    <div class="cam-controls">
+      <button type="button" id="start">{{ icon('camera', 18, 2) }}Start camera</button>
+      <button type="button" class="warm btn" id="grab" hidden>Read sheet now</button>
+      <button type="button" class="secondary" id="stop" hidden>Stop</button>
+      <select id="camera" aria-label="Camera" hidden></select>
+      <label class="btn secondary file-btn">{{ icon('upload', 18, 2) }}Scan from a photo
+        <input type="file" id="photo" accept="image/*" capture="environment" hidden></label>
+    </div>
+    <p class="hint" id="status" role="status">Camera is off.</p>
+  </section>
+
+  <aside class="scan-side">
+    <div class="card scan-result" id="result" hidden></div>
+
+    <div class="card" id="sheet-help">
+      <h2 style="margin-top:0">Grading answer sheets</h2>
+      <ol class="steps">
+        <li>Print the <b>answer sheets</b> from a test's page and hand one to each student.</li>
+        <li>Hold a filled sheet flat in front of the camera, all four corner squares in view.</li>
+        <li>The app finds the sheet, reads the QR code and the shaded circles, and scores it.</li>
+        <li>Check the result, type the student's name, fix any misread, and save.</li>
+      </ol>
+    </div>
+    <div class="card" id="targets" hidden>
+      <h2 style="margin-top:0">After a scan, open</h2>
+      <div class="opt-list" id="target">
+        <label class="opt"><input type="radio" name="target" value="paper" checked><span><b>Paper summary</b><small>Set info, answer key links and the quick checker</small></span></label>
+        <label class="opt"><input type="radio" name="target" value="key"><span><b>Answer key</b><small>Key for the scanned set only</small></span></label>
+        <label class="opt"><input type="radio" name="target" value="exam"><span><b>Printable exam</b><small>Reprint this exact set</small></span></label>
+        <label class="opt"><input type="radio" name="target" value="test"><span><b>Test page</b><small>All sets of the test</small></span></label>
+      </div>
+      <label class="check"><input type="checkbox" id="auto" checked> Open it automatically</label>
+    </div>
+
+    <form class="card" id="manual" method="get" action="{{ url_for('main.scan_go') }}">
+      <h2 style="margin-top:0">Type the code</h2>
+      <p class="hint" style="margin:0 0 4px">Printed under the barcode, for example <span class="mono">IB-12-A-P1</span>.</p>
+      <div class="manual-row"><input type="text" name="code" id="code" placeholder="IB-0-A-00" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="submit">Open</button></div>
+    </form>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/barcode-detector.min.js') }}"></script>
+<script>
+(() => {
+  const RESOLVE = {{ url_for('main.scan_resolve')|tojson }};
+  const WASM = {{ url_for('static', filename='vendor/zxing_reader.wasm')|tojson }};
+  const $ = id => document.getElementById(id);
+  const statusEl = $('status'), resultEl = $('result'), video = $('video'), overlay = $('overlay');
+  const startBtn = $('start'), stopBtn = $('stop'), camSel = $('camera'), grabBtn = $('grab');
+  const READ = {{ url_for('main.omr_read')|tojson }};
+  const store = window.localStorage;
+
+  // remember the user's choices between visits
+  const saved = store && store.getItem('scan-target');
+  if (saved) { const r = document.querySelector(`input[name=target][value="${saved}"]`); if (r) r.checked = true; }
+  if (store && store.getItem('scan-auto') === '0') $('auto').checked = false;
+  document.querySelectorAll('input[name=target]').forEach(r => r.addEventListener('change', () => store && store.setItem('scan-target', r.value)));
+  $('auto').addEventListener('change', e => store && store.setItem('scan-auto', e.target.checked ? '1' : '0'));
+
+  const setStatus = msg => { statusEl.textContent = msg; };
+  const mode = () => document.querySelector('input[name=mode]:checked').value;
+  function applyMode() {
+    const sheet = mode() === 'sheet';
+    $('targets').hidden = sheet; $('sheet-help').hidden = !sheet;
+    $('guide').hidden = !(sheet && running);
+    grabBtn.hidden = !(sheet && running);
+    $('idle-title').textContent = sheet ? 'Hold the whole answer sheet in view' : 'Point the camera at the barcode or QR code';
+    $('idle-text').textContent = sheet ? 'All four black corner squares must show. Works with a laptop webcam or a phone camera.'
+                                       : 'Top of every printed set or answer sheet. Works with a laptop webcam or a phone camera.';
+  }
+  const savedMode = store && store.getItem('scan-mode');
+  if (savedMode) { const r = document.querySelector(`input[name=mode][value="${savedMode}"]`); if (r) r.checked = true; }
+  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { store && store.setItem('scan-mode', r.value); applyMode(); }));
+  const camOK = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  if (!camOK) { $('insecure').hidden = false; startBtn.disabled = true; }
+  if (typeof BarcodeDetectionAPI === 'undefined') { setStatus('The scanner did not load. Refresh the page.'); startBtn.disabled = true; return; }
+
+  // ZXing (WebAssembly) reads QR codes and Code 128 barcodes. The .wasm file is served by this app.
+  BarcodeDetectionAPI.prepareZXingModule({
+    overrides: { locateFile: (path, prefix) => path.endsWith('.wasm') ? WASM : prefix + path },
+    fireImmediately: true,
+  });
+  const detector = new BarcodeDetectionAPI.BarcodeDetector({ formats: ['qr_code', 'code_128'] });
+
+  let stream = null, running = false, busy = false, lastText = '', lastAt = 0, loopTimer = null;
+  const target = () => document.querySelector('input[name=target]:checked').value;
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function feedback(ok) {
+    try { navigator.vibrate && navigator.vibrate(ok ? 80 : [40, 60, 40]); } catch (e) {}
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = ok ? 880 : 220; g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + (ok ? 0.12 : 0.25));
+    } catch (e) {}
+    const vp = $('viewport'); vp.classList.remove('hit', 'miss'); void vp.offsetWidth; vp.classList.add(ok ? 'hit' : 'miss');
+  }
+
+  // outline each code found, drawn over the video
+  function outline(codes) {
+    if (!video.videoWidth) { overlay.innerHTML = ''; return; }
+    overlay.setAttribute('viewBox', `0 0 ${video.videoWidth} ${video.videoHeight}`);
+    overlay.innerHTML = codes.map(c => `<polygon points="${c.cornerPoints.map(p => p.x + ',' + p.y).join(' ')}"/>`).join('');
+  }
+
+  function showResult(data) {
+    const u = data.urls;
+    resultEl.hidden = false;
+    resultEl.innerHTML = `
+      <div class="set-head"><div class="who"><span class="set-label">${esc(data.set)}</span>
+        <div><h3>${esc(data.title)}</h3><span class="muted" style="font-size:12.5px">${data.course ? esc(data.course) + ' · ' : ''}Set ${esc(data.set)} · ${data.items} items</span></div></div></div>
+      <div class="mono muted" style="font-size:12.5px;margin-bottom:12px">${esc(data.code)}</div>
+      <div class="page-actions">
+        <a class="btn small" href="${u.paper}">Summary &amp; check</a>
+        <a class="btn small secondary" href="${u.key}" target="_blank">Answer key</a>
+        <a class="btn small secondary" href="${u.exam}" target="_blank">Exam</a>
+        <a class="btn small secondary" href="${u.test}">Test page</a>
+      </div>`;
+  }
+  function showError(msg) {
+    resultEl.hidden = false;
+    resultEl.innerHTML = `<div class="flash error" style="margin:0"><span>${esc(msg)}</span></div>`;
+  }
+
+  // ---- answer sheets: send a sharp picture to the server, which reads the bubbles with OpenCV
+  function frameBlob(source, w, h) {
+    const scale = Math.min(1, 2000 / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    return new Promise(res => c.toBlob(res, 'image/jpeg', 0.9));
+  }
+
+  async function readSheet(blob, codeHint, fromCamera) {
+    busy = true;
+    setStatus('Reading the answer sheet…');
+    const form = new FormData();
+    form.append('image', blob, 'sheet.jpg');
+    if (codeHint) form.append('code', codeHint);
+    let data;
+    try {
+      const resp = await fetch(READ, { method: 'POST', body: form });
+      data = await resp.json();
+    } catch (e) { data = { ok: false, error: 'Could not reach the server. Check the connection.' }; }
+    if (data.ok) {
+      feedback(true);
+      resultEl.hidden = false;
+      resultEl.innerHTML = `<div class="set-head"><div class="who"><span class="set-label">${esc(data.set)}</span>
+        <div><h3>${esc(data.title)}</h3><span class="muted" style="font-size:12.5px">Score ${data.score} / ${data.total}${data.check.length ? ' · check item ' + data.check.join(', ') : ''}</span></div></div></div>
+        <a class="btn small" href="${data.url}">Review and save</a>`;
+      setStatus(`Read ${data.read} answers. Opening the result…`);
+      if (fromCamera) stop(true);
+      setTimeout(() => { window.location.href = data.url; }, 500);
+      return true;
+    }
+    feedback(false);
+    setStatus(data.error || 'Could not read the sheet.');
+    setTimeout(() => { busy = false; }, 1200);
+    return false;
+  }
+
+  let lastSent = 0;
+  async function sheetFromCamera(codeHint) {
+    if (busy || Date.now() - lastSent < 1500 || !video.videoWidth) return;
+    lastSent = Date.now();
+    const blob = await frameBlob(video, video.videoWidth, video.videoHeight);
+    await readSheet(blob, codeHint, true);
+  }
+
+  async function handle(text) {
+    if (mode() === 'sheet' && running) { sheetFromCamera(text); return; }
+    const now = Date.now();
+    if (busy || (text === lastText && now - lastAt < 2500)) return;
+    busy = true; lastText = text; lastAt = now;
+    setStatus('Code read. Looking it up…');
+    let data;
+    try {
+      const resp = await fetch(RESOLVE + '?code=' + encodeURIComponent(text), { headers: { Accept: 'application/json' } });
+      data = await resp.json();
+    } catch (e) { data = { ok: false, error: 'Could not reach the server. Check the connection.' }; }
+    if (data.ok) {
+      feedback(true);
+      showResult(data);
+      if ($('auto').checked) {
+        setStatus(`Found ${data.code}. Opening…`);
+        setTimeout(() => { window.location.href = data.urls[target()]; }, 450);
+        return;
+      }
+      setStatus(`Found ${data.code}. Scanning again in a moment.`);
+    } else {
+      feedback(false);
+      showError(data.error || 'Unknown code.');
+      setStatus('That code was not recognised. Try again.');
+    }
+    setTimeout(() => { busy = false; if (running) setStatus('Scanning…'); }, 1500);
+  }
+
+  function pick(codes) {
+    // Prefer our own paper codes if several codes are in view.
+    return codes.find(c => /IB-\d+-[A-Z]+-[0-9A-Z]{2}/i.test(c.rawValue)) || codes[0];
+  }
+
+  async function tick() {
+    if (!running) return;
+    // sheet mode: also try the server every few seconds, in case the code is too small for the browser to read
+    if (mode() === 'sheet' && !busy && Date.now() - lastSent > 3500 && video.readyState >= 2) sheetFromCamera(null);
+    if (!busy && video.readyState >= 2) {
+      try {
+        const codes = await detector.detect(video);
+        outline(codes);
+        if (codes.length) handle(pick(codes).rawValue);
+      } catch (e) { /* a dropped frame; try the next one */ }
+    }
+    loopTimer = setTimeout(tick, 120);
+  }
+
+  async function listCameras() {
+    try {
+      const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+      const activeId = stream && stream.getVideoTracks()[0].getSettings().deviceId;
+      if (cams.length > 1) {
+        camSel.innerHTML = cams.map((c, i) => `<option value="${esc(c.deviceId)}" ${c.deviceId === activeId ? 'selected' : ''}>${esc(c.label || 'Camera ' + (i + 1))}</option>`).join('');
+        camSel.hidden = false;
+      }
+    } catch (e) {}
+  }
+
+  async function start(cameraId) {
+    setStatus('Starting camera… allow camera access if your browser asks.');
+    // Ask for a sharp picture (up to 1080p) so the small codes stay readable; prefer the back camera on phones.
+    const video_c = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+    if (cameraId) video_c.deviceId = { exact: cameraId }; else video_c.facingMode = { ideal: 'environment' };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: video_c, audio: false });
+    } catch (err) {
+      const why = err && err.name === 'NotAllowedError' ? 'camera access was blocked. Allow it in the address bar' : (err && err.message) || err;
+      setStatus('Could not start the camera: ' + why + '. You can still scan from a photo.');
+      return;
+    }
+    video.srcObject = stream; video.hidden = false;
+    await video.play().catch(() => {});
+    running = true; busy = false;
+    $('idle').hidden = true; startBtn.hidden = true; stopBtn.hidden = false;
+    applyMode();
+    setStatus(mode() === 'sheet' ? 'Scanning… fit the whole sheet inside the frame, flat and well lit.'
+                                 : 'Scanning… hold the barcode or QR code in view, about 15–30 cm from the camera.');
+    listCameras();
+    tick();
+  }
+
+  function stop(keepStatus) {
+    running = false; clearTimeout(loopTimer);
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null; video.srcObject = null; video.hidden = true; overlay.innerHTML = '';
+    $('idle').hidden = false; startBtn.hidden = false; stopBtn.hidden = true;
+    applyMode();
+    if (keepStatus !== true) setStatus('Camera is off.');
+  }
+  grabBtn.addEventListener('click', () => { busy = false; lastSent = 0; sheetFromCamera(null); });
+
+  startBtn.addEventListener('click', () => start(camSel.value || null));
+  stopBtn.addEventListener('click', () => stop());
+  camSel.addEventListener('change', () => { stop(); start(camSel.value); });
+
+  $('photo').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    setStatus('Reading the photo…');
+    if (mode() === 'sheet') {
+      try {
+        const bmp = await createImageBitmap(file);
+        let hint = null;
+        try { const codes = await detector.detect(bmp); if (codes.length) hint = pick(codes).rawValue; } catch (e) {}
+        busy = false;
+        await readSheet(await frameBlob(bmp, bmp.width, bmp.height), hint, false);
+      } catch (err) { feedback(false); setStatus('Could not open that picture.'); }
+      return;
+    }
+    try {
+      const codes = await detector.detect(await createImageBitmap(file));
+      if (!codes.length) throw new Error('none');
+      busy = false; lastText = '';
+      handle(pick(codes).rawValue);
+    } catch (err) {
+      feedback(false);
+      setStatus('No barcode or QR code found in that photo. Take it closer and flatter, with good light.');
+    }
+  });
+
+  $('manual').addEventListener('submit', e => {
+    e.preventDefault();
+    const text = $('code').value.trim();
+    if (text) { busy = false; lastText = ''; handle(text); }
+  });
+
+  window.addEventListener('pagehide', () => stop());
+  applyMode();
+})();
+</script>
+{% endblock %}
