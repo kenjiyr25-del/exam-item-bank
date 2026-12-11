@@ -1,7 +1,10 @@
-"""SQLite storage layer.
+"""Storage layer for SQLite (default) and PostgreSQL.
 
 All SQL lives here. Functions take and return the domain classes from
 models.py so the rest of the app never writes SQL directly.
+
+A path opens SQLite; a postgres:// or postgresql:// URL opens PostgreSQL.
+Queries are written once with "?" placeholders for both.
 """
 from __future__ import annotations
 
@@ -85,14 +88,69 @@ def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def connect(path: str) -> sqlite3.Connection:
+def is_postgres(target: str) -> bool:
+    return target.startswith(("postgres://", "postgresql://"))
+
+
+class _Row(dict):
+    """PostgreSQL row readable by name or position, like sqlite3.Row."""
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+def _row_factory(cursor):
+    names = [c.name for c in cursor.description or []]
+    return lambda values: _Row(zip(names, values))
+
+
+class PostgresConnection:
+    """The small part of the sqlite3.Connection interface this module uses."""
+
+    def __init__(self, url: str):
+        import psycopg  # only needed when PostgreSQL is used
+
+        self._conn = psycopg.connect(url, row_factory=_row_factory)
+
+    def _run(self, method: str, sql: str, params):
+        cur = self._conn.cursor()
+        try:
+            getattr(cur, method)(sql.replace("?", "%s"), params)
+        except Exception:
+            self._conn.rollback()  # a failed statement blocks the transaction
+            raise
+        return cur
+
+    def execute(self, sql: str, params=()):
+        return self._run("execute", sql, params or None)
+
+    def executemany(self, sql: str, rows):
+        return self._run("executemany", sql, rows)
+
+    def executescript(self, script: str) -> None:
+        for statement in script.split(";"):
+            if statement.strip():
+                self.execute(statement)
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def connect(path: str):
+    if is_postgres(path):
+        return PostgresConnection(path)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
-def get_db() -> sqlite3.Connection:
+def get_db():
     """Return the connection for this request, opening it if needed."""
     if "db" not in g:
         g.db = connect(current_app.config["DATABASE"])
@@ -105,8 +163,13 @@ def close_db(_exc=None) -> None:
         conn.close()
 
 
-def init_db(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
+def init_db(conn) -> None:
+    schema = SCHEMA
+    if isinstance(conn, PostgresConnection):
+        schema = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+        # PostgreSQL's INTEGER is 32-bit; a typed-in seed can be larger.
+        schema = schema.replace("seed        INTEGER", "seed        BIGINT")
+    conn.executescript(schema)
     conn.commit()
 
 
@@ -116,11 +179,11 @@ def add_question(conn, q: Question) -> int:
     q.validate()
     cur = conn.execute(
         "INSERT INTO questions (topic, difficulty, qtype, text, choices, answer, author, created_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         (q.topic, q.difficulty, q.qtype, q.text, q.choices_json, q.answer, q.author, now()),
     )
+    q.id = cur.fetchone()[0]
     conn.commit()
-    q.id = cur.lastrowid
     return q.id
 
 
@@ -168,7 +231,7 @@ def list_questions(conn, topic=None, difficulty=None, search=None, include_archi
         clauses.append("q.difficulty = ?")
         params.append(difficulty)
     if search:
-        clauses.append("q.text LIKE ?")
+        clauses.append("LOWER(q.text) LIKE LOWER(?)")
         params.append(f"%{search}%")
     sql = _QUESTION_SELECT
     if clauses:
@@ -202,8 +265,10 @@ def save_tos(conn, tos: TableOfSpecifications) -> int:
         conn.execute("UPDATE tos SET name=? WHERE id=?", (tos.name, tos.id))
         conn.execute("DELETE FROM tos_rules WHERE tos_id=?", (tos.id,))
     else:
-        cur = conn.execute("INSERT INTO tos (name, created_at) VALUES (?, ?)", (tos.name, now()))
-        tos.id = cur.lastrowid
+        cur = conn.execute(
+            "INSERT INTO tos (name, created_at) VALUES (?, ?) RETURNING id", (tos.name, now())
+        )
+        tos.id = cur.fetchone()[0]
     conn.executemany(
         "INSERT INTO tos_rules (tos_id, topic, difficulty, count) VALUES (?, ?, ?, ?)",
         [(tos.id, r.topic, r.difficulty, r.count) for r in tos.rules],
@@ -238,10 +303,10 @@ def delete_tos(conn, tos_id: int) -> None:
 def save_test(conn, test: GeneratedTest) -> int:
     test.created_at = now()
     cur = conn.execute(
-        "INSERT INTO tests (title, course, tos_name, seed, num_sets, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tests (title, course, tos_name, seed, num_sets, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
         (test.title, test.course, test.tos_name, test.seed, len(test.sets), test.created_at),
     )
-    test.id = cur.lastrowid
+    test.id = cur.fetchone()[0]
     rows = []
     for test_set in test.sets:
         for item in test_set.items:
@@ -284,9 +349,11 @@ def get_test(conn, test_id: int) -> GeneratedTest | None:
 
 
 def list_tests(conn) -> list[dict]:
+    pg = isinstance(conn, PostgresConnection)
+    per_set = ("GREATEST" if pg else "MAX") + "(t.num_sets, 1)"
     rows = conn.execute(
         "SELECT t.*, COUNT(DISTINCT ti.question_id) AS unique_items,"
-        " COUNT(ti.id) / MAX(t.num_sets, 1) AS items_per_set"
+        " COUNT(ti.id) / " + per_set + " AS items_per_set"
         " FROM tests t LEFT JOIN test_items ti ON ti.test_id = t.id"
         " GROUP BY t.id ORDER BY t.id DESC"
     )
@@ -299,8 +366,10 @@ def delete_test(conn, test_id: int) -> None:
 
 
 def question_history(conn, qid: int) -> list[dict]:
+    pg = isinstance(conn, PostgresConnection)
+    join = "STRING_AGG" if pg else "GROUP_CONCAT"
     rows = conn.execute(
-        "SELECT t.id, t.title, t.course, t.created_at, GROUP_CONCAT(ti.set_label, ', ') AS sets"
+        f"SELECT t.id, t.title, t.course, t.created_at, {join}(ti.set_label, ', ') AS sets"
         " FROM test_items ti JOIN tests t ON t.id = ti.test_id"
         " WHERE ti.question_id=? GROUP BY t.id ORDER BY t.id DESC",
         (qid,),

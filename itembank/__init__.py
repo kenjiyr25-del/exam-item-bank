@@ -27,7 +27,10 @@ def create_app(config: dict | None = None) -> Flask:
     base = data_dir()
     app.config.update(
         SECRET_KEY=os.environ.get("SECRET_KEY") or "dev-change-me",
-        DATABASE=os.environ.get("DATABASE_PATH") or os.path.join(base, "itembank.db"),
+        # DATABASE_URL (PostgreSQL) wins; without it the app uses SQLite.
+        DATABASE=os.environ.get("DATABASE_URL")
+        or os.environ.get("DATABASE_PATH")
+        or os.path.join(base, "itembank.db"),
         EXPORT_DIR=os.environ.get("EXPORT_DIR") or os.path.join(base, "exports"),
         # If APP_PASSWORD is set, every page asks for it first (keeps answer keys private).
         APP_PASSWORD=os.environ.get("APP_PASSWORD", ""),
@@ -38,7 +41,8 @@ def create_app(config: dict | None = None) -> Flask:
     if config:
         app.config.update(config)
 
-    os.makedirs(os.path.dirname(os.path.abspath(app.config["DATABASE"])), exist_ok=True)
+    if not db.is_postgres(app.config["DATABASE"]):
+        os.makedirs(os.path.dirname(os.path.abspath(app.config["DATABASE"])), exist_ok=True)
     os.makedirs(app.config["EXPORT_DIR"], exist_ok=True)
 
     with app.app_context():

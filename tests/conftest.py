@@ -11,9 +11,16 @@ from itembank.models import Question, TableOfSpecifications, TOSRule  # noqa: E4
 
 @pytest.fixture
 def app(tmp_path):
+    # Set TEST_DATABASE_URL to run the tests on PostgreSQL. It WIPES that database.
+    url = os.environ.get("TEST_DATABASE_URL")
+    if url:
+        c = db.connect(url)
+        c.execute("DROP TABLE IF EXISTS test_items, tests, tos_rules, tos, questions CASCADE")
+        c.commit()
+        c.close()
     app = create_app({
         "TESTING": True,
-        "DATABASE": str(tmp_path / "test.db"),
+        "DATABASE": url or str(tmp_path / "test.db"),
         "EXPORT_DIR": str(tmp_path / "exports"),
         "SEED_SAMPLE": False,
         "APP_PASSWORD": "",

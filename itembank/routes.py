@@ -265,7 +265,7 @@ def tos_form(tos_id=None):
         except ValidationError as exc:
             flash(str(exc), "error")
         except Exception as exc:  # e.g. duplicate name
-            if "UNIQUE" in str(exc):
+            if "unique" in str(exc).lower():
                 flash("A TOS with that name already exists.", "error")
             else:
                 raise
